@@ -51,7 +51,7 @@ const REACTION_OPTIONS = ["\u{1F44D}", "\u{2764}\u{FE0F}", "\u{1F602}", "\u{1F62
 const STICKER_COLORS = ["#111827", "#ef4444", "#0ea5e9", "#22c55e", "#f59e0b", "#a855f7"];
 const BRUSH_SIZES = [4, 8, 14, 22];
 const GIPHY_DEFAULTS = {
-  apiKey: "",
+  apiKey: "GPqrvh93DjBr66igYYso3y1GrtZ9Zhed",
   rating: "pg",
   limit: 12,
 };
@@ -242,14 +242,14 @@ function normalizeGiphyGif(gif) {
 
 const firebaseServices = FIREBASE_SDK_READY
   ? (() => {
-      const app = initializeApp(firebaseConfig);
-      return {
-        app,
-        auth: getAuth(app),
-        db: getFirestore(app),
-        storage: getStorage(app),
-      };
-    })()
+    const app = initializeApp(firebaseConfig);
+    return {
+      app,
+      auth: getAuth(app),
+      db: getFirestore(app),
+      storage: getStorage(app),
+    };
+  })()
   : null;
 
 createApp({
@@ -258,7 +258,7 @@ createApp({
       <div class="topbar">
         <div class="brand">
           <div class="brand-copy">
-            <h1>Signal Nest Chatroom</h1>
+            <h1>Chatroom</h1>
           </div>
         </div>
         <div class="topbar-actions">
@@ -957,13 +957,9 @@ createApp({
           <div class="modal-header">
             <div>
               <h3>Search and send GIFs</h3>
-              <p class="panel-copy">This feature satisfies the chatroom GIF requirement with GIPHY, based on the TA update replacing Tenor.</p>
+              <p class="panel-copy">Search for a GIF or leave the search blank to load trending results.</p>
             </div>
             <button type="button" class="modal-close-btn" aria-label="Close GIF dialog" @click="ui.showGifModal = false">X</button>
-          </div>
-          <div class="field">
-            <label>GIPHY API key</label>
-            <input v-model.trim="giphySettings.apiKey" type="password" placeholder="Create a GIPHY beta key in the GIPHY developer dashboard">
           </div>
           <div class="row">
             <input v-model.trim="ui.gifQuery" class="search-input" placeholder="Search GIFs or leave blank for trending">
@@ -971,10 +967,7 @@ createApp({
               {{ ui.gifBusy ? 'Loading...' : 'Load GIFs' }}
             </button>
           </div>
-          <div class="row">
-            <button type="button" class="ghost-btn" @click="saveGiphySettings">Save GIPHY key</button>
-            <a class="tiny-copy" href="https://giphy.com/" target="_blank" rel="noreferrer noopener">Powered by GIPHY</a>
-          </div>
+          <a class="tiny-copy" href="https://giphy.com/" target="_blank" rel="noreferrer noopener">Powered by GIPHY</a>
           <div v-if="ui.gifError" class="callout error">{{ ui.gifError }}</div>
           <div class="gif-grid">
             <button
@@ -997,26 +990,6 @@ createApp({
         </div>
       </div>
 
-      <div v-if="ui.showGiphySettingsModal" class="modal-backdrop" @click.self="ui.showGiphySettingsModal = false">
-        <div class="modal-card stack">
-          <div class="modal-header">
-            <div>
-              <h3>GIPHY settings</h3>
-              <p class="panel-copy">Store the GIPHY API key in this browser so GIF search and sending stay available in the UI.</p>
-            </div>
-            <button type="button" class="modal-close-btn" aria-label="Close GIPHY settings dialog" @click="ui.showGiphySettingsModal = false">X</button>
-          </div>
-          <div class="field">
-            <label>GIPHY API key</label>
-            <input v-model.trim="giphySettings.apiKey" type="password" placeholder="Stored only in this browser">
-          </div>
-          <div class="action-row">
-            <button type="button" class="ghost-btn" @click="saveGiphySettings">Save GIPHY settings</button>
-            <a class="tiny-copy" href="https://giphy.com/" target="_blank" rel="noreferrer noopener">Powered by GIPHY</a>
-          </div>
-        </div>
-      </div>
-
       <div v-if="ui.showSettingsModal" class="modal-backdrop" @click.self="ui.showSettingsModal = false">
         <div class="modal-card stack">
           <div class="modal-header">
@@ -1028,13 +1001,6 @@ createApp({
           <div class="action-row">
             <button type="button" class="ghost-btn" @click="requestNotifications">
               {{ notificationStatusLabel }}
-            </button>
-            <button
-              type="button"
-              class="ghost-btn"
-              @click="ui.showSettingsModal = false; ui.showGiphySettingsModal = true"
-            >
-              GIPHY settings
             </button>
           </div>
         </div>
@@ -1113,7 +1079,6 @@ createApp({
     });
     const giphySettings = reactive({
       ...GIPHY_DEFAULTS,
-      ...readJson("signal-nest-giphy-settings", GIPHY_DEFAULTS),
     });
     const selectedGroupMemberIds = ref([]);
     const globalSearchResults = ref([]);
@@ -1134,7 +1099,6 @@ createApp({
       showGroupModal: false,
       showInviteModal: false,
       showSearchModal: false,
-      showGiphySettingsModal: false,
       showSettingsModal: false,
       showRoomInfoModal: false,
       showGifModal: false,
@@ -2346,17 +2310,12 @@ createApp({
         return;
       }
       ui.highlightMessageId = messageId;
-      element.scrollIntoView({ behavior: "smooth", block: "center" });
+      element.scrollIntoView({ behavior: "auto", block: "center" });
       window.setTimeout(() => {
         if (ui.highlightMessageId === messageId) {
           ui.highlightMessageId = "";
         }
       }, 1400);
-    }
-
-    function saveGiphySettings() {
-      writeJson("signal-nest-giphy-settings", { ...giphySettings });
-      pushToast("GIPHY settings saved in this browser.", "success");
     }
 
     function openGifModal() {
@@ -2378,7 +2337,7 @@ createApp({
 
     async function loadGifs() {
       if (!giphySettings.apiKey.trim()) {
-        ui.gifError = "Add and save a GIPHY API key first.";
+        ui.gifError = "GIF search is not configured.";
         return;
       }
 
@@ -2738,7 +2697,6 @@ createApp({
       formatTimeOnly,
       sortedRooms,
       runGlobalSearch,
-      saveGiphySettings,
       saveProfile,
       selectedGroupMemberIds,
       selectedGroupProfiles,
