@@ -139,6 +139,14 @@ img {
   min-width: 0;
 }
 
+.topbar-user-email {
+  max-width: 240px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-soft);
+}
+
 .btn,
 .ghost-btn,
 .danger-btn,
@@ -279,40 +287,8 @@ img {
   overflow-x: hidden;
 }
 
-.profile-summary {
-  flex: 0 0 auto;
-}
-
 .sidebar-list-section {
   flex: 0 0 auto;
-}
-
-.profile-summary-card {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 14px;
-  align-items: start;
-}
-
-.profile-summary-copy {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.profile-summary-copy strong,
-.profile-summary-copy .room-meta,
-.profile-summary-copy .tiny-copy {
-  overflow-wrap: anywhere;
-  word-break: break-word;
-}
-
-.profile-summary-actions {
-  grid-column: 1 / -1;
-  justify-content: flex-start;
-  flex-wrap: wrap;
-  min-width: 0;
 }
 
 .chat-panel {
@@ -339,7 +315,7 @@ img {
 .reply-draft,
 .warning-banner,
 .setup-banner {
-  padding: 14px;
+  padding: 12px;
   width: 100%;
   max-width: 100%;
   min-width: 0;
@@ -369,7 +345,7 @@ img {
   display: flex;
   flex-direction: column;
   flex: 1 1 auto;
-  gap: 12px;
+  gap: 10px;
   width: 100%;
   max-width: 100%;
   padding-right: 4px;
@@ -378,6 +354,10 @@ img {
 
 .sidebar-list-section .sidebar-scroll {
   max-height: clamp(180px, 28vh, 320px);
+}
+
+.sidebar-global-results {
+  max-height: 180px;
 }
 
 .stack {
@@ -555,13 +535,13 @@ img {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 10px 12px;
+  padding: 8px 10px;
 }
 
 .room-avatar {
-  width: 28px;
-  height: 28px;
-  font-size: 0.95rem;
+  width: 24px;
+  height: 24px;
+  font-size: 0.85rem;
 }
 
 .room-row-content {
@@ -635,13 +615,13 @@ img {
 }
 
 .avatar {
-  width: 40px;
-  height: 40px;
+  width: 34px;
+  height: 34px;
 }
 
 .avatar-lg {
-  width: 56px;
-  height: 56px;
+  width: 48px;
+  height: 48px;
 }
 
 .avatar img,

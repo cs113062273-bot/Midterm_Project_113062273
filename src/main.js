@@ -262,9 +262,28 @@ createApp({
           </div>
         </div>
         <div class="topbar-actions">
-          <div class="status-pill" :class="configReady ? 'success' : 'warning'">
-            {{ configReady ? 'Firebase configured' : 'Firebase config required' }}
-          </div>
+          <template v-if="user">
+            <span class="topbar-user-email">{{ resolvedProfile.email }}</span>
+            <button
+              type="button"
+              class="header-icon-btn"
+              aria-label="Edit profile"
+              title="Edit profile"
+              @click="openProfileModal"
+            >
+              ✎
+            </button>
+            <button
+              type="button"
+              class="header-icon-btn"
+              aria-label="Settings"
+              title="Settings"
+              @click="ui.showSettingsModal = true"
+            >
+              ⚙
+            </button>
+            <button type="button" class="danger-btn" @click="handleSignOut">Sign out</button>
+          </template>
           <button
             v-if="user"
             type="button"
@@ -369,39 +388,41 @@ createApp({
 
       <main v-else class="workspace">
         <aside class="sidebar" :class="{ open: ui.mobileSidebarOpen }">
-          <section class="sidebar-section stack profile-summary">
-            <div class="profile-summary-card">
-              <div class="avatar-lg">
-                <img v-if="resolvedProfile.photoURL" :src="resolvedProfile.photoURL" alt="">
-                <span v-else>{{ initialsFor(resolvedProfile.username || resolvedProfile.email) }}</span>
-              </div>
-              <div class="profile-summary-copy">
-                <strong>{{ resolvedProfile.username || 'Complete your profile' }}</strong>
-                <p class="room-meta">{{ resolvedProfile.email }}</p>
-                <p v-if="resolvedProfile.phone" class="tiny-copy">{{ resolvedProfile.phone }}</p>
-              </div>
-              <div class="action-row profile-summary-actions">
-                <button type="button" class="ghost-btn" @click="openProfileModal">Edit profile</button>
-                <button type="button" class="danger-btn" @click="handleSignOut">Sign out</button>
-              </div>
-            </div>
-            <div class="action-row">
-              <button type="button" class="btn" @click="openGroupModal">New group</button>
-              <button type="button" class="ghost-btn" @click="openSearchModal">Search all messages</button>
-            </div>
-            <div class="action-row">
-              <button type="button" class="ghost-btn" @click="requestNotifications">
-                {{ notificationStatusLabel }}
-              </button>
-              <button type="button" class="ghost-btn" @click="ui.showGiphySettingsModal = true">GIPHY settings</button>
-            </div>
-          </section>
-
           <section class="sidebar-section stack sidebar-list-section">
             <div class="list-header">
-              <div>
-                <div class="panel-title">Your chatrooms</div>
-              </div>
+              <div class="panel-title">Your chatrooms</div>
+              <button type="button" class="header-icon-btn" title="New group" aria-label="New group" @click="openGroupModal">+</button>
+            </div>
+            <input
+              v-model.trim="ui.globalSearchTerm"
+              class="search-input"
+              placeholder="Search all messages"
+              @input="runGlobalSearch"
+            >
+            <div v-if="ui.globalSearchTerm.trim() && globalSearchResults.length" class="search-results sidebar-global-results">
+              <button
+                v-for="result in globalSearchResults"
+                :key="result.id"
+                type="button"
+                class="result-row"
+                @click="jumpToSearchResult(result)"
+              >
+                <div class="avatar">
+                  <img v-if="result.senderPhotoURL" :src="result.senderPhotoURL" alt="">
+                  <span v-else>{{ initialsFor(result.senderName || result.senderEmail) }}</span>
+                </div>
+                <div style="min-width: 0; text-align: left;">
+                  <strong>{{ result.roomName }}</strong>
+                  <p class="room-meta">{{ result.senderName }} - {{ formatDateTime(result.createdAt) }}</p>
+                  <p class="tiny-copy">{{ result.preview }}</p>
+                </div>
+              </button>
+            </div>
+            <div v-else-if="ui.globalSearchTerm.trim() && !ui.globalSearchBusy" class="callout warning">
+              No matching messages.
+            </div>
+            <div v-if="ui.globalSearchBusy" class="callout info">
+              Searching messages...
             </div>
             <div class="sidebar-scroll">
               <button
@@ -436,7 +457,6 @@ createApp({
             <div class="list-header">
               <div>
                 <div class="panel-title">Member directory</div>
-                <p class="panel-copy">Create DMs, invite to groups, or block users.</p>
               </div>
             </div>
             <input v-model.trim="ui.directorySearch" class="search-input" placeholder="Search members by username or email">
@@ -757,7 +777,7 @@ createApp({
                     :disabled="!canSendActiveRoom"
                     :placeholder="canSendActiveRoom ? 'Write a message' : activeDmBlockState.message"
                     @input="resizeComposerInput"
-                    @keydown.ctrl.enter.prevent="submitComposer"
+                    @keydown.enter.exact.prevent="submitComposer"
                   ></textarea>
                   <button
                     type="button"
@@ -997,6 +1017,29 @@ createApp({
         </div>
       </div>
 
+      <div v-if="ui.showSettingsModal" class="modal-backdrop" @click.self="ui.showSettingsModal = false">
+        <div class="modal-card stack">
+          <div class="modal-header">
+            <div>
+              <h3>Settings</h3>
+            </div>
+            <button type="button" class="modal-close-btn" aria-label="Close settings dialog" @click="ui.showSettingsModal = false">X</button>
+          </div>
+          <div class="action-row">
+            <button type="button" class="ghost-btn" @click="requestNotifications">
+              {{ notificationStatusLabel }}
+            </button>
+            <button
+              type="button"
+              class="ghost-btn"
+              @click="ui.showSettingsModal = false; ui.showGiphySettingsModal = true"
+            >
+              GIPHY settings
+            </button>
+          </div>
+        </div>
+      </div>
+
       <div v-if="ui.showRoomInfoModal && activeRoom" class="modal-backdrop" @click.self="ui.showRoomInfoModal = false">
         <div class="modal-card stack">
           <div class="modal-header">
@@ -1092,6 +1135,7 @@ createApp({
       showInviteModal: false,
       showSearchModal: false,
       showGiphySettingsModal: false,
+      showSettingsModal: false,
       showRoomInfoModal: false,
       showGifModal: false,
       mobileSidebarOpen: false,
@@ -1130,6 +1174,7 @@ createApp({
     let stopMessages = null;
     let stopOutgoingBlocks = null;
     let stopIncomingBlocks = null;
+    let subscribedRoomId = "";
 
     const profileMap = computed(() => {
       const mapped = new Map();
@@ -1492,6 +1537,7 @@ createApp({
       stopMessages = null;
       stopOutgoingBlocks = null;
       stopIncomingBlocks = null;
+      subscribedRoomId = "";
       rooms.value = [];
       messages.value = [];
       profiles.value = [];
@@ -1613,6 +1659,7 @@ createApp({
       if (stopMessages) {
         stopMessages();
       }
+      subscribedRoomId = roomId;
       messages.value = [];
       messageElementMap.clear();
 
@@ -1940,15 +1987,22 @@ createApp({
 
       try {
         const roomId = activeRoom.value.id;
+        if (stopMessages) {
+          stopMessages();
+          stopMessages = null;
+        }
+        subscribedRoomId = "";
+        activeRoomId.value = "";
+        messages.value = [];
+        messageElementMap.clear();
+        ui.showRoomSearch = false;
+        ui.pendingFocusMessageId = "";
         const messagesSnapshot = await getDocs(collection(firebaseServices.db, "rooms", roomId, "messages"));
         for (const messageDoc of messagesSnapshot.docs) {
           await deleteDoc(messageDoc.ref);
         }
         await deleteDoc(doc(firebaseServices.db, "rooms", roomId));
         ui.showRoomInfoModal = false;
-        ui.showRoomSearch = false;
-        activeRoomId.value = "";
-        messages.value = [];
         pushToast("Chatroom deleted.", "success");
       } catch (error) {
         pushToast(`Could not delete chatroom: ${formatError(error)}`, "error");
@@ -2544,15 +2598,35 @@ createApp({
       }
     }
 
-    watch(activeRoomId, (roomId) => {
+    function ensureActiveRoomMessagesSubscribed() {
+      const roomId = activeRoomId.value;
       if (!roomId || !user.value) {
+        if (stopMessages) {
+          stopMessages();
+          stopMessages = null;
+        }
+        subscribedRoomId = "";
+        return;
+      }
+      const targetRoom = rooms.value.find((room) => room.id === roomId);
+      if (!targetRoom || !Array.isArray(targetRoom.memberIds) || !targetRoom.memberIds.includes(user.value.uid)) {
+        return;
+      }
+      if (subscribedRoomId === roomId) {
+        nextTick(() => {
+          markRoomAsSeen(roomId);
+        });
         return;
       }
       subscribeMessages(roomId);
       nextTick(() => {
         markRoomAsSeen(roomId);
       });
-    });
+    }
+
+    watch([activeRoomId, rooms], () => {
+      ensureActiveRoomMessagesSubscribed();
+    }, { deep: true });
 
     watch(
       () => ui.composerText,
