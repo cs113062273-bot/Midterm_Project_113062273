@@ -67,7 +67,8 @@ service cloud.firestore {
     }
 
     match /rooms/{roomId} {
-      allow read: if roomContainsCurrentUser(resource.data);
+      allow list: if signedIn();
+      allow get: if roomContainsCurrentUser(resource.data);
       allow create: if signedIn() && roomCreateIsValid();
       allow update: if roomContainsCurrentUser(resource.data) && roomUpdateIsValid();
       allow delete: if false;

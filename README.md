@@ -21,7 +21,6 @@ The app includes:
 - Emoji reactions with add and remove
 - Reply preview, scroll-to-original, and highlight
 - Custom sticker drawing canvas with multiple colors and brush sizes
-- AI assistant posting to the room by OpenAI or Gemini API
 
 ## Tech Stack
 
@@ -139,7 +138,7 @@ The app includes:
 ### Send GIFs
 
 1. Create a GIPHY API key from the GIPHY developer dashboard.
-2. Open `Integrations` and save the GIPHY API key, or enter it directly in the GIF modal.
+2. Open `GIPHY settings` and save the GIPHY API key, or enter it directly in the GIF modal.
 3. Open a room.
 4. Click `Send GIF`.
 5. Search or leave the query blank for trending GIFs.
@@ -171,15 +170,6 @@ The app includes:
 1. Click `Enable notifications`.
 2. Allow Chrome notifications.
 3. Notifications appear only for unread messages, not for messages already being viewed in the active room.
-
-### AI Chatbot
-
-1. Click `Integrations`.
-2. Choose `OpenAI` or `Gemini`.
-3. Enter your API key and model.
-4. Save the settings.
-5. Type a prompt in the composer.
-6. Click `Ask AI in room`.
 
 ### Custom Sticker Drawing
 
@@ -226,4 +216,3 @@ Verify the following:
 - All major features are visible in the UI. Nothing important is console-only.
 - The app is responsive and keeps core controls reachable on smaller screens through the mobile sidebar toggle.
 - Browser notifications require user permission.
-- AI chat requires a valid external API key.

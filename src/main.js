@@ -50,12 +50,6 @@ const FIREBASE_SDK_READY = firebaseProjectConfigured;
 const REACTION_OPTIONS = ["\u{1F44D}", "\u{2764}\u{FE0F}", "\u{1F602}", "\u{1F62E}", "\u{1F389}"];
 const STICKER_COLORS = ["#111827", "#ef4444", "#0ea5e9", "#22c55e", "#f59e0b", "#a855f7"];
 const BRUSH_SIZES = [4, 8, 14, 22];
-const AI_DEFAULTS = {
-  provider: "openai",
-  apiKey: "",
-  model: "gpt-4.1-mini",
-  systemPrompt: "You are a concise, helpful chatroom assistant.",
-};
 const GIPHY_DEFAULTS = {
   apiKey: "",
   rating: "pg",
@@ -159,14 +153,11 @@ function formatDateTime(input) {
 }
 
 function initialsFor(name = "") {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (!parts.length) {
+  const trimmed = name.trim();
+  if (!trimmed) {
     return "?";
   }
-  if (parts.length === 1) {
-    return parts[0].slice(0, 2).toUpperCase();
-  }
-  return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  return trimmed[0];
 }
 
 function profileDisplayName(profile, fallbackEmail = "") {
@@ -200,10 +191,6 @@ function messagePreview(message) {
 
   if (message.type === "system") {
     return message.text || "System update";
-  }
-
-  if (message.type === "bot") {
-    return `AI: ${message.text || "Response received"}`;
   }
 
   return message.text || "";
@@ -270,10 +257,8 @@ createApp({
     <div class="app-shell">
       <div class="topbar">
         <div class="brand">
-          <div class="brand-badge">SN</div>
           <div class="brand-copy">
             <h1>Signal Nest Chatroom</h1>
-            <p>Realtime Firebase chatrooms with replies, reactions, blocking, AI, and custom stickers.</p>
           </div>
         </div>
         <div class="topbar-actions">
@@ -315,7 +300,7 @@ createApp({
               <h2>Spec coverage is built into the app surface</h2>
               <p>
                 Auth, profile editing, private and group chatrooms, invites, images, replies, reactions, blocking,
-                notifications, AI chat, and custom sticker drawing are all discoverable in the UI.
+                notifications, and custom sticker drawing are all discoverable in the UI.
               </p>
             </div>
             <div class="hero-grid">
@@ -333,7 +318,7 @@ createApp({
               </div>
               <div class="hero-stat">
                 <strong>Bonus features</strong>
-                <p class="muted">Browser notifications, AI assist, and a sticker canvas with colors and brush sizes.</p>
+                <p class="muted">Browser notifications and a sticker canvas with colors and brush sizes.</p>
               </div>
             </div>
           </div>
@@ -393,7 +378,7 @@ createApp({
               <div class="profile-summary-copy">
                 <strong>{{ resolvedProfile.username || 'Complete your profile' }}</strong>
                 <p class="room-meta">{{ resolvedProfile.email }}</p>
-                <p class="tiny-copy">{{ resolvedProfile.phone || 'No phone saved yet' }}</p>
+                <p v-if="resolvedProfile.phone" class="tiny-copy">{{ resolvedProfile.phone }}</p>
               </div>
               <div class="action-row profile-summary-actions">
                 <button type="button" class="ghost-btn" @click="openProfileModal">Edit profile</button>
@@ -408,7 +393,7 @@ createApp({
               <button type="button" class="ghost-btn" @click="requestNotifications">
                 {{ notificationStatusLabel }}
               </button>
-              <button type="button" class="ghost-btn" @click="ui.showIntegrationModal = true">Integrations</button>
+              <button type="button" class="ghost-btn" @click="ui.showGiphySettingsModal = true">GIPHY settings</button>
             </div>
           </section>
 
@@ -507,29 +492,34 @@ createApp({
                 </div>
                 <div>
                   <strong>{{ roomTitle(activeRoom) }}</strong>
-                  <p class="room-meta">{{ roomSubtitle(activeRoom) }}</p>
-                  <div class="pill-row">
-                    <span class="room-badge" v-if="activeRoom.type === 'group'">Group chat</span>
-                    <span class="room-badge" v-else>Direct message</span>
-                    <span class="room-badge" v-if="activeRoom.memberIds.length">{{ activeRoom.memberIds.length }} members</span>
-                  </div>
                 </div>
               </div>
-              <div class="chat-tools">
-                <input v-model.trim="ui.roomSearchTerm" class="search-input" placeholder="Filter current room messages">
-                <button v-if="activeRoom.type === 'group'" type="button" class="ghost-btn" @click="openInviteModal">
-                  Invite members
+              <div class="chat-tools header-actions">
+                <button type="button" class="header-icon-btn" aria-label="Room information" title="Room information" @click="ui.showRoomInfoModal = true">i</button>
+                <button
+                  type="button"
+                  class="header-icon-btn"
+                  :class="{ active: ui.showRoomSearch }"
+                  aria-label="Toggle room search"
+                  title="Toggle room search"
+                  @click="ui.showRoomSearch = !ui.showRoomSearch"
+                >
+                  🔍
                 </button>
+                <button v-if="activeRoom.type === 'group'" type="button" class="header-icon-btn" aria-label="Invite member" title="Invite member" @click="openInviteModal">+</button>
                 <button
                   v-if="activePeer"
                   type="button"
-                  :class="isBlockedByMe(activePeer.uid) ? 'warning-btn' : 'danger-btn'"
+                  :class="isBlockedByMe(activePeer.uid) ? 'warning-btn header-text-btn' : 'danger-btn header-text-btn'"
                   @click="toggleBlock(activePeer.uid)"
                 >
                   {{ isBlockedByMe(activePeer.uid) ? 'Unblock member' : 'Block member' }}
                 </button>
               </div>
             </header>
+            <div v-if="ui.showRoomSearch" class="chat-search-row">
+              <input v-model.trim="ui.roomSearchTerm" class="search-input" placeholder="Search messages in this room">
+            </div>
 
             <div class="message-region">
               <div v-if="activeDmBlockState.blocked" class="warning-banner" style="margin: 14px 20px 0;">
@@ -600,7 +590,6 @@ createApp({
                       <div class="message-meta">
                         <span>{{ formatDateTime(message.createdAt) }}</span>
                         <span v-if="message.editedAt && !message.unsent">Edited</span>
-                        <span v-if="message.type === 'bot'">AI response</span>
                         <span v-if="message.type === 'system'">System</span>
                       </div>
                     </div>
@@ -733,36 +722,59 @@ createApp({
                   </div>
                 </div>
 
-                <div v-else class="composer-card">
-                  <div class="toolbar">
-                    <button type="button" class="ghost-btn" @click="triggerImageUpload" :disabled="ui.uploadingImage || !canSendActiveRoom">
-                      {{ ui.uploadingImage ? 'Sending image...' : 'Send image' }}
+                <div v-else class="composer-card composer-inline">
+                  <div class="composer-tools">
+                    <button
+                      type="button"
+                      class="composer-icon-btn"
+                      title="Send image"
+                      aria-label="Send image"
+                      @click="triggerImageUpload"
+                      :disabled="ui.uploadingImage || !canSendActiveRoom"
+                    >
+                      🖼
                     </button>
-                    <button type="button" class="ghost-btn" @click="openGifModal" :disabled="!canSendActiveRoom">
-                      Send GIF
+                    <button
+                      type="button"
+                      class="composer-icon-btn composer-gif-btn"
+                      title="Send GIF"
+                      aria-label="Send GIF"
+                      @click="openGifModal"
+                      :disabled="!canSendActiveRoom"
+                    >
+                      GIF
                     </button>
-                    <button type="button" class="ghost-btn" @click="openStickerMode" :disabled="!canSendActiveRoom">
-                      Draw sticker
-                    </button>
-                    <button type="button" class="ghost-btn" @click="requestAiReply" :disabled="ui.aiBusy || !ui.composerText.trim()">
-                      {{ ui.aiBusy ? 'Asking AI...' : 'Ask AI in room' }}
+                    <button
+                      type="button"
+                      class="composer-icon-btn"
+                      title="Draw sticker"
+                      aria-label="Draw sticker"
+                      @click="openStickerMode"
+                      :disabled="!canSendActiveRoom"
+                    >
+                      🎨
                     </button>
                   </div>
                   <textarea
+                    ref="composerInputEl"
                     v-model="ui.composerText"
-                    class="message-input"
+                    class="message-input composer-inline-input"
+                    rows="1"
                     :disabled="!canSendActiveRoom"
-                    :placeholder="canSendActiveRoom ? 'Write a message. Press Ctrl+Enter to send.' : activeDmBlockState.message"
+                    :placeholder="canSendActiveRoom ? 'Write a message' : activeDmBlockState.message"
+                    @input="resizeComposerInput"
                     @keydown.ctrl.enter.prevent="submitComposer"
                   ></textarea>
-                  <div class="composer-footer">
-                    <p class="muted">
-                      Messages render as plain text so HTML and script tags are shown safely instead of executing.
-                    </p>
-                    <button type="button" class="btn" :disabled="!canSubmitTextMessage" @click="submitComposer">
-                      {{ ui.editingMessageId ? 'Save edit' : 'Send message' }}
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    class="composer-send-btn"
+                    :disabled="!canSubmitTextMessage"
+                    :title="ui.editingMessageId ? 'Save edit' : 'Send message'"
+                    :aria-label="ui.editingMessageId ? 'Save edit' : 'Send message'"
+                    @click="submitComposer"
+                  >
+                    ➤
+                  </button>
                 </div>
               </div>
             </div>
@@ -971,14 +983,14 @@ createApp({
         </div>
       </div>
 
-      <div v-if="ui.showIntegrationModal" class="modal-backdrop" @click.self="ui.showIntegrationModal = false">
+      <div v-if="ui.showGiphySettingsModal" class="modal-backdrop" @click.self="ui.showGiphySettingsModal = false">
         <div class="modal-card stack">
           <div class="modal-header">
             <div>
-              <h3>Integration settings</h3>
-              <p class="panel-copy">Configure AI and GIPHY keys in one place so those bonus features are discoverable and testable.</p>
+              <h3>GIPHY settings</h3>
+              <p class="panel-copy">Store the GIPHY API key in this browser so GIF search and sending stay available in the UI.</p>
             </div>
-            <button type="button" class="modal-close-btn" aria-label="Close integration dialog" @click="ui.showIntegrationModal = false">X</button>
+            <button type="button" class="modal-close-btn" aria-label="Close GIPHY settings dialog" @click="ui.showGiphySettingsModal = false">X</button>
           </div>
           <div class="field">
             <label>GIPHY API key</label>
@@ -988,27 +1000,40 @@ createApp({
             <button type="button" class="ghost-btn" @click="saveGiphySettings">Save GIPHY settings</button>
             <a class="tiny-copy" href="https://giphy.com/" target="_blank" rel="noreferrer noopener">Powered by GIPHY</a>
           </div>
-          <div class="field">
-            <label>Provider</label>
-            <select v-model="aiSettings.provider">
-              <option value="openai">OpenAI</option>
-              <option value="gemini">Gemini</option>
-            </select>
+        </div>
+      </div>
+
+      <div v-if="ui.showRoomInfoModal && activeRoom" class="modal-backdrop" @click.self="ui.showRoomInfoModal = false">
+        <div class="modal-card stack">
+          <div class="modal-header">
+            <div>
+              <h3>Room information</h3>
+              <p class="panel-copy">Members, creator, and creation time for the current room.</p>
+            </div>
+            <button type="button" class="modal-close-btn" aria-label="Close room information dialog" @click="ui.showRoomInfoModal = false">X</button>
           </div>
           <div class="field">
-            <label>Model</label>
-            <input v-model.trim="aiSettings.model" placeholder="gpt-4.1-mini or gemini-1.5-flash">
+            <label>Created by</label>
+            <div class="callout info">{{ roomCreatorLabel(activeRoom) }}</div>
           </div>
           <div class="field">
-            <label>API key</label>
-            <input v-model.trim="aiSettings.apiKey" type="password" placeholder="Stored only in this browser">
+            <label>Created at</label>
+            <div class="callout info">{{ formatDateTime(activeRoom.createdAt) }}</div>
           </div>
           <div class="field">
-            <label>System prompt</label>
-            <textarea v-model.trim="aiSettings.systemPrompt"></textarea>
-          </div>
-          <div class="action-row">
-            <button type="button" class="btn" @click="saveAiSettings">Save AI settings</button>
+            <label>Members</label>
+            <div class="search-results">
+              <div v-for="member in roomMemberProfiles(activeRoom)" :key="member.uid" class="member-row">
+                <div class="avatar">
+                  <img v-if="member.photoURL" :src="member.photoURL" alt="">
+                  <span v-else>{{ initialsFor(member.username || member.email) }}</span>
+                </div>
+                <div>
+                  <strong>{{ member.username || member.email }}</strong>
+                  <p class="room-meta">{{ member.email }}</p>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -1039,10 +1064,6 @@ createApp({
       address: "",
       photoURL: "",
     });
-    const aiSettings = reactive({
-      ...AI_DEFAULTS,
-      ...readJson("signal-nest-ai-settings", AI_DEFAULTS),
-    });
     const giphySettings = reactive({
       ...GIPHY_DEFAULTS,
       ...readJson("signal-nest-giphy-settings", GIPHY_DEFAULTS),
@@ -1066,11 +1087,13 @@ createApp({
       showGroupModal: false,
       showInviteModal: false,
       showSearchModal: false,
-      showIntegrationModal: false,
+      showGiphySettingsModal: false,
+      showRoomInfoModal: false,
       showGifModal: false,
       mobileSidebarOpen: false,
       composerText: "",
       roomSearchTerm: "",
+      showRoomSearch: false,
       directorySearch: "",
       groupName: "",
       groupSearch: "",
@@ -1079,7 +1102,6 @@ createApp({
       editingMessageId: "",
       globalSearchBusy: false,
       stickerBusy: false,
-      aiBusy: false,
       gifBusy: false,
       gifError: "",
       gifQuery: "",
@@ -1089,6 +1111,7 @@ createApp({
     });
     const imageInputEl = ref(null);
     const profileImageInputEl = ref(null);
+    const composerInputEl = ref(null);
     const stickerCanvasEl = ref(null);
     const messageListEl = ref(null);
     const profileImageFile = ref(null);
@@ -1291,6 +1314,26 @@ createApp({
       return profileMap.value.get(peerId)?.photoURL || "";
     }
 
+    function roomCreatorLabel(room) {
+      if (!room) {
+        return "";
+      }
+      const creator = profileMap.value.get(room.createdBy);
+      return profileDisplayName(creator, creator?.email || room.createdBy || "Unknown member");
+    }
+
+    function roomMemberProfiles(room) {
+      if (!room) {
+        return [];
+      }
+      return room.memberIds.map((uid) => profileMap.value.get(uid) || {
+        uid,
+        username: "",
+        email: uid,
+        photoURL: "",
+      });
+    }
+
     function unreadForRoom(room) {
       const lastSeenId = seenMessageIds.value[room.id];
       if (!room.lastMessage?.id || !user.value) {
@@ -1445,20 +1488,32 @@ createApp({
 
     function subscribeProfile(uid) {
       const profileRef = doc(firebaseServices.db, "profiles", uid);
-      stopProfile = onSnapshot(profileRef, (snapshot) => {
-        if (!snapshot.exists()) {
-          return;
-        }
-        const data = snapshot.data();
-        Object.assign(resolvedProfile, safeProfile(data));
-        resetProfileDraft();
-      });
+      stopProfile = onSnapshot(
+        profileRef,
+        (snapshot) => {
+          if (!snapshot.exists()) {
+            return;
+          }
+          const data = snapshot.data();
+          Object.assign(resolvedProfile, safeProfile(data));
+          resetProfileDraft();
+        },
+        (error) => {
+          pushToast(`Profile listener failed: ${formatError(error)}`, "error");
+        },
+      );
     }
 
     function subscribeProfiles() {
-      stopProfiles = onSnapshot(collection(firebaseServices.db, "profiles"), (snapshot) => {
-        profiles.value = snapshot.docs.map((entry) => safeProfile(entry.data()));
-      });
+      stopProfiles = onSnapshot(
+        collection(firebaseServices.db, "profiles"),
+        (snapshot) => {
+          profiles.value = snapshot.docs.map((entry) => safeProfile(entry.data()));
+        },
+        (error) => {
+          pushToast(`Profiles listener failed: ${formatError(error)}`, "error");
+        },
+      );
     }
 
     function notifyUnread(room) {
@@ -1489,26 +1544,32 @@ createApp({
         orderBy("updatedAt", "desc"),
       );
 
-      stopRooms = onSnapshot(roomQuery, (snapshot) => {
-        const nextRooms = snapshot.docs.map(mapRoom);
-        const nextLastMap = {};
-        nextRooms.forEach((room) => {
-          nextLastMap[room.id] = room.lastMessage?.id || "";
-          const previousId = previousRoomLastMessageIds.value[room.id];
-          const hasSeenRoomBefore = Object.prototype.hasOwnProperty.call(previousRoomLastMessageIds.value, room.id);
-          if (hasSeenRoomBefore && room.lastMessage?.id && previousId !== room.lastMessage.id) {
-            notifyUnread(room);
+      stopRooms = onSnapshot(
+        roomQuery,
+        (snapshot) => {
+          const nextRooms = snapshot.docs.map(mapRoom);
+          const nextLastMap = {};
+          nextRooms.forEach((room) => {
+            nextLastMap[room.id] = room.lastMessage?.id || "";
+            const previousId = previousRoomLastMessageIds.value[room.id];
+            const hasSeenRoomBefore = Object.prototype.hasOwnProperty.call(previousRoomLastMessageIds.value, room.id);
+            if (hasSeenRoomBefore && room.lastMessage?.id && previousId !== room.lastMessage.id) {
+              notifyUnread(room);
+            }
+          });
+          previousRoomLastMessageIds.value = nextLastMap;
+          rooms.value = nextRooms;
+          if (activeRoomId.value && !nextRooms.some((room) => room.id === activeRoomId.value)) {
+            activeRoomId.value = "";
           }
-        });
-        previousRoomLastMessageIds.value = nextLastMap;
-        rooms.value = nextRooms;
-        if (activeRoomId.value && !nextRooms.some((room) => room.id === activeRoomId.value)) {
-          activeRoomId.value = "";
-        }
-        if (!activeRoomId.value && nextRooms.length) {
-          activeRoomId.value = nextRooms[0].id;
-        }
-      });
+          if (!activeRoomId.value && nextRooms.length) {
+            activeRoomId.value = nextRooms[0].id;
+          }
+        },
+        (error) => {
+          pushToast(`Rooms listener failed: ${formatError(error)}`, "error");
+        },
+      );
     }
 
     function subscribeBlocks() {
@@ -1517,11 +1578,17 @@ createApp({
         (snapshot) => {
           blocksByMe.value = snapshot.docs.map((entry) => entry.data());
         },
+        (error) => {
+          pushToast(`Outgoing blocks listener failed: ${formatError(error)}`, "error");
+        },
       );
       stopIncomingBlocks = onSnapshot(
         query(collection(firebaseServices.db, "blocks"), where("blockedId", "==", user.value.uid)),
         (snapshot) => {
           blocksAgainstMe.value = snapshot.docs.map((entry) => entry.data());
+        },
+        (error) => {
+          pushToast(`Incoming blocks listener failed: ${formatError(error)}`, "error");
         },
       );
     }
@@ -1538,20 +1605,26 @@ createApp({
         orderBy("createdAt", "asc"),
       );
 
-      stopMessages = onSnapshot(roomMessagesQuery, (snapshot) => {
-        messages.value = snapshot.docs.map(mapMessage);
-        nextTick(() => {
-          if (!document.hidden) {
-            markRoomAsSeen(roomId);
-          }
-          if (ui.pendingFocusMessageId) {
-            focusOriginalMessage(ui.pendingFocusMessageId);
-            ui.pendingFocusMessageId = "";
-          } else {
-            scrollMessageListToBottom();
-          }
-        });
-      });
+      stopMessages = onSnapshot(
+        roomMessagesQuery,
+        (snapshot) => {
+          messages.value = snapshot.docs.map(mapMessage);
+          nextTick(() => {
+            if (!document.hidden) {
+              markRoomAsSeen(roomId);
+            }
+            if (ui.pendingFocusMessageId) {
+              focusOriginalMessage(ui.pendingFocusMessageId);
+              ui.pendingFocusMessageId = "";
+            } else {
+              scrollMessageListToBottom();
+            }
+          });
+        },
+        (error) => {
+          pushToast(`Messages listener failed: ${formatError(error)}`, "error");
+        },
+      );
     }
 
     function scrollMessageListToBottom() {
@@ -1559,6 +1632,25 @@ createApp({
         return;
       }
       messageListEl.value.scrollTop = messageListEl.value.scrollHeight;
+    }
+
+    function resizeComposerInput() {
+      const input = composerInputEl.value;
+      if (!input) {
+        return;
+      }
+      input.style.height = "0px";
+      const computed = window.getComputedStyle(input);
+      const lineHeight = Number.parseFloat(computed.lineHeight) || 24;
+      const borderTop = Number.parseFloat(computed.borderTopWidth) || 0;
+      const borderBottom = Number.parseFloat(computed.borderBottomWidth) || 0;
+      const paddingTop = Number.parseFloat(computed.paddingTop) || 0;
+      const paddingBottom = Number.parseFloat(computed.paddingBottom) || 0;
+      const minHeight = lineHeight + paddingTop + paddingBottom + borderTop + borderBottom;
+      const maxHeight = lineHeight * 3 + paddingTop + paddingBottom + borderTop + borderBottom;
+      const nextHeight = Math.max(minHeight, Math.min(input.scrollHeight, maxHeight));
+      input.style.height = `${nextHeight}px`;
+      input.style.overflowY = input.scrollHeight > maxHeight ? "auto" : "hidden";
     }
 
     function roomStoragePath(roomId, kind, fileName) {
@@ -1853,6 +1945,7 @@ createApp({
     function cancelEdit() {
       ui.editingMessageId = "";
       ui.composerText = "";
+      nextTick(() => resizeComposerInput());
     }
 
     async function submitComposer() {
@@ -1907,6 +2000,7 @@ createApp({
         });
         ui.composerText = "";
         clearReply();
+        nextTick(() => resizeComposerInput());
       } catch (error) {
         pushToast(`Message send failed: ${formatError(error)}`, "error");
       }
@@ -2029,7 +2123,7 @@ createApp({
       if (blockedMeIds.value.has(uid)) {
         return "This member blocked you.";
       }
-      return "Available for DM and group invites.";
+      return "";
     }
 
     async function toggleBlock(targetUid) {
@@ -2251,101 +2345,6 @@ createApp({
       }
     }
 
-    function saveAiSettings() {
-      writeJson("signal-nest-ai-settings", { ...aiSettings });
-      pushToast("AI settings saved in this browser.", "success");
-      ui.showIntegrationModal = false;
-    }
-
-    async function requestAiReply() {
-      if (!activeRoom.value || !ui.composerText.trim()) {
-        return;
-      }
-      if (!canSendActiveRoom.value) {
-        pushToast(activeDmBlockState.value.message, "warning");
-        return;
-      }
-      if (!aiSettings.apiKey.trim()) {
-        ui.showIntegrationModal = true;
-        pushToast("Add an API key first to use the chatbot.", "warning");
-        return;
-      }
-
-      ui.aiBusy = true;
-      try {
-        const prompt = ui.composerText.trim();
-        const responseText = aiSettings.provider === "gemini"
-          ? await askGemini(prompt)
-          : await askOpenAi(prompt);
-
-        await writeRoomMessage(activeRoom.value.id, {
-          type: "bot",
-          text: responseText,
-          replyTo: buildReplyPayload(replyingTo.value),
-        });
-        ui.composerText = "";
-        clearReply();
-        pushToast("AI response sent to the room.", "success");
-      } catch (error) {
-        pushToast(`AI request failed: ${formatError(error)}`, "error");
-      } finally {
-        ui.aiBusy = false;
-      }
-    }
-
-    async function askOpenAi(prompt) {
-      const response = await fetch("https://api.openai.com/v1/chat/completions", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${aiSettings.apiKey.trim()}`,
-        },
-        body: JSON.stringify({
-          model: aiSettings.model.trim() || AI_DEFAULTS.model,
-          messages: [
-            { role: "system", content: aiSettings.systemPrompt.trim() || AI_DEFAULTS.systemPrompt },
-            { role: "user", content: prompt },
-          ],
-        }),
-      });
-
-      if (!response.ok) {
-        throw new Error(await response.text());
-      }
-      const data = await response.json();
-      return data.choices?.[0]?.message?.content?.trim() || "No response returned.";
-    }
-
-    async function askGemini(prompt) {
-      const model = aiSettings.model.trim() || "gemini-1.5-flash";
-      const response = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(aiSettings.apiKey.trim())}`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            systemInstruction: {
-              parts: [{ text: aiSettings.systemPrompt.trim() || AI_DEFAULTS.systemPrompt }],
-            },
-            contents: [
-              {
-                role: "user",
-                parts: [{ text: prompt }],
-              },
-            ],
-          }),
-        },
-      );
-
-      if (!response.ok) {
-        throw new Error(await response.text());
-      }
-      const data = await response.json();
-      return data.candidates?.[0]?.content?.parts?.map((part) => part.text).join("\n").trim() || "No response returned.";
-    }
-
     function openStickerMode() {
       if (!activeRoom.value) {
         return;
@@ -2512,7 +2511,13 @@ createApp({
       });
     });
 
+    watch(
+      () => ui.composerText,
+      () => nextTick(() => resizeComposerInput()),
+    );
+
     onMounted(() => {
+      nextTick(() => resizeComposerInput());
       if (!configReady.value) {
         return;
       }
@@ -2558,7 +2563,6 @@ createApp({
       activePeer,
       activeRoom,
       activeRoomId,
-      aiSettings,
       authError,
       authForm,
       authMode,
@@ -2567,6 +2571,7 @@ createApp({
       clearReply,
       clearSticker,
       closeStickerMode,
+      composerInputEl,
       configReady,
       createDirectRoom,
       createGroupRoom,
@@ -2603,15 +2608,16 @@ createApp({
       replySenderLabel,
       registerMessageElement,
       replyPreviewText,
-      requestAiReply,
       requestNotifications,
+      resizeComposerInput,
       resolvedProfile,
       roomAvatar,
+      roomCreatorLabel,
+      roomMemberProfiles,
       roomSubtitle,
       roomTitle,
       sortedRooms,
       runGlobalSearch,
-      saveAiSettings,
       saveGiphySettings,
       saveProfile,
       selectedGroupMemberIds,
