@@ -1,0 +1,151 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+2 0 obj
+<< /Type /Pages /Count 2 /Kids [4 0 R 6 0 R] >>
+endobj
+3 0 obj
+<< /Length 2262 >>
+stream
+BT
+/F1 10 Tf
+46 794 Td
+14 TL
+(AI Reference Report) Tj
+T*
+() Tj
+T*
+(AI tool\(s\) used:) Tj
+T*
+(- OpenAI Codex / GPT-5 based coding agent in this development environment.) Tj
+T*
+() Tj
+T*
+(Scope of usage:) Tj
+T*
+(- AI was used to scaffold and refine the Firebase chatroom web app in this repository.) Tj
+T*
+(- AI-assisted changes include auth flow, chat UI, Firebase rules, GIF/GIPHY support,) Tj
+T*
+(  chatbot integration, replies, reactions, block logic, sticker canvas, and docs.) Tj
+T*
+() Tj
+T*
+(Generated / assisted locations:) Tj
+T*
+(- index.html lines 1-23) Tj
+T*
+(- styles.css lines 1-816) Tj
+T*
+(- src/config.js lines 1-11) Tj
+T*
+(- src/main.js lines 1-2433) Tj
+T*
+(- firebase.json lines 1-23) Tj
+T*
+(- firestore.indexes.json lines 1-19) Tj
+T*
+(- firestore.rules lines 1-75) Tj
+T*
+(- storage.rules lines 1-13) Tj
+T*
+(- README.md lines 1-177) Tj
+T*
+(- .gitignore lines 1-6) Tj
+T*
+() Tj
+T*
+(Exact user prompt excerpts used for the generated / revised code:) Tj
+T*
+(- "Read C:\\Users\\chinh\\OneDrive\\Desktop\\Midterm_Project_113062273\\chatroom.md") Tj
+T*
+(- "You MUST implement EVERY requirement in the spec.") Tj
+T*
+(- "Proceed step-by-step with strict validation.") Tj
+T*
+(- "????...chatroom.md?????????????????????") Tj
+T*
+(- "????????????...chatroom.md") Tj
+T*
+() Tj
+T*
+(AI response / output summary for those prompts:) Tj
+T*
+(- Parsed the full specification and grouped required features by category.) Tj
+T*
+(- Generated a Vue 3 single-page Firebase chatroom app from scratch.) Tj
+T*
+(- Added Firebase auth, profile editing, DM/group chatrooms, invites, realtime loading,) Tj
+T*
+(  search, edit/unsend, image sending, reactions, replies, block logic, AI chat,) Tj
+T*
+(  custom sticker canvas, and supporting Firebase rules and docs.) Tj
+T*
+(- Revised the implementation after strict review to correct the profile email behavior) Tj
+T*
+(  and add discoverable GIF sending with GIPHY instead of Tenor, matching the TA update.) Tj
+T*
+() Tj
+T*
+(Refinement and explanation:) Tj
+T*
+(- The profile editor was refined so the editable email field updates stored profile data) Tj
+T*
+(  for display only, and no longer changes the Firebase Auth login email.) Tj
+T*
+(- GIF support was added with client-side GIPHY search/trending requests, a visible GIF) Tj
+T*
+ET
+endstream
+endobj
+4 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 842] /Resources << /Font << /F1 1 0 R >> >> /Contents 3 0 R >>
+endobj
+5 0 obj
+<< /Length 571 >>
+stream
+BT
+/F1 10 Tf
+46 794 Td
+14 TL
+(  picker modal, Powered by GIPHY attribution, send flow, message rendering, and rules.) Tj
+T*
+(- The Firebase rules were updated to permit the new gif message type for room members.) Tj
+T*
+(- Existing reply/search/block logic was preserved so GIF messages fit the same chat UX.) Tj
+T*
+() Tj
+T*
+(Notes:) Tj
+T*
+(- Screenshots of prompts and responses are recommended by the spec but were not embedded) Tj
+T*
+(  in this generated PDF file.) Tj
+T*
+(- This report should be updated again if more AI-assisted code changes are made later.) Tj
+T*
+ET
+endstream
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 842] /Resources << /Font << /F1 1 0 R >> >> /Contents 5 0 R >>
+endobj
+7 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+xref
+0 8
+0000000000 65535 f 
+0000000009 00000 n 
+0000000079 00000 n 
+0000000142 00000 n 
+0000002456 00000 n 
+0000002582 00000 n 
+0000003204 00000 n 
+0000003330 00000 n 
+trailer
+<< /Size 8 /Root 7 0 R >>
+startxref
+3379
+%%EOF

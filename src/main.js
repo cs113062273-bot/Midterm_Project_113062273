@@ -1,0 +1,2456 @@
+import {
+  createApp,
+  computed,
+  nextTick,
+  onMounted,
+  onUnmounted,
+  reactive,
+  ref,
+  watch,
+} from "https://unpkg.com/vue@3/dist/vue.esm-browser.js";
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-app.js";
+import {
+  GoogleAuthProvider,
+  createUserWithEmailAndPassword,
+  getAuth,
+  onAuthStateChanged,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signOut,
+  updateEmail,
+  updateProfile as updateAuthProfile,
+} from "https://www.gstatic.com/firebasejs/10.13.2/firebase-auth.js";
+import {
+  addDoc,
+  arrayUnion,
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  getFirestore,
+  onSnapshot,
+  orderBy,
+  query,
+  runTransaction,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+} from "https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore.js";
+import {
+  deleteObject,
+  getDownloadURL,
+  getStorage,
+  ref as storageRef,
+  uploadBytes,
+} from "https://www.gstatic.com/firebasejs/10.13.2/firebase-storage.js";
+import { firebaseConfig, firebaseProjectConfigured } from "./config.js";
+
+const FIREBASE_SDK_READY = firebaseProjectConfigured;
+const REACTION_OPTIONS = ["\u{1F44D}", "\u{2764}\u{FE0F}", "\u{1F602}", "\u{1F62E}", "\u{1F389}"];
+const STICKER_COLORS = ["#111827", "#ef4444", "#0ea5e9", "#22c55e", "#f59e0b", "#a855f7"];
+const BRUSH_SIZES = [4, 8, 14, 22];
+const AI_DEFAULTS = {
+  provider: "openai",
+  apiKey: "",
+  model: "gpt-4.1-mini",
+  systemPrompt: "You are a concise, helpful chatroom assistant.",
+};
+
+const DEFAULT_AVATAR = `data:image/svg+xml;utf8,${encodeURIComponent(`
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+    <defs>
+      <linearGradient id="g" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#0b7a75"/>
+        <stop offset="100%" stop-color="#d17f32"/>
+      </linearGradient>
+    </defs>
+    <rect width="128" height="128" rx="28" fill="url(#g)"/>
+    <circle cx="64" cy="48" r="24" fill="#fff" opacity="0.94"/>
+    <path d="M24 110c8-22 27-34 40-34s32 12 40 34" fill="#fff" opacity="0.94"/>
+  </svg>
+`)}`;
+
+function buildKeywords(...values) {
+  const keywords = new Set();
+  values
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/i)
+    .filter(Boolean)
+    .forEach((part) => {
+      for (let index = 1; index <= part.length; index += 1) {
+        keywords.add(part.slice(0, index));
+      }
+    });
+  return Array.from(keywords);
+}
+
+function sortUniqueIds(ids) {
+  return Array.from(new Set(ids.filter(Boolean))).sort();
+}
+
+function buildDmKey(memberIds) {
+  return sortUniqueIds(memberIds).join("__");
+}
+
+function readJson(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch (error) {
+    return fallback;
+  }
+}
+
+function writeJson(key, value) {
+  localStorage.setItem(key, JSON.stringify(value));
+}
+
+function formatError(error) {
+  if (!error) {
+    return "Unknown error.";
+  }
+
+  const raw = error.code || error.message || String(error);
+  return raw
+    .replace("Firebase: ", "")
+    .replaceAll("auth/", "")
+    .replaceAll("storage/", "")
+    .replaceAll("firestore/", "")
+    .replace(/[()]/g, "")
+    .replaceAll("-", " ");
+}
+
+function toDate(input) {
+  if (!input) {
+    return null;
+  }
+
+  if (typeof input.toDate === "function") {
+    return input.toDate();
+  }
+
+  if (input instanceof Date) {
+    return input;
+  }
+
+  return new Date(input);
+}
+
+function formatDateTime(input) {
+  const date = toDate(input);
+  if (!date || Number.isNaN(date.getTime())) {
+    return "Pending sync";
+  }
+
+  return new Intl.DateTimeFormat(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(date);
+}
+
+function initialsFor(name = "") {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) {
+    return "?";
+  }
+  if (parts.length === 1) {
+    return parts[0].slice(0, 2).toUpperCase();
+  }
+  return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+}
+
+function profileDisplayName(profile, fallbackEmail = "") {
+  return profile?.username?.trim() || fallbackEmail || "Unnamed member";
+}
+
+function messagePreview(message) {
+  if (!message) {
+    return "";
+  }
+
+  if (message.unsent) {
+    return "Message unsent";
+  }
+
+  if (message.type === "image") {
+    return message.text?.trim()
+      ? `Image: ${message.text.trim()}`
+      : "Sent an image";
+  }
+
+  if (message.type === "sticker") {
+    return "Sent a custom sticker";
+  }
+
+  if (message.type === "system") {
+    return message.text || "System update";
+  }
+
+  if (message.type === "bot") {
+    return `AI: ${message.text || "Response received"}`;
+  }
+
+  return message.text || "";
+}
+
+function createEmptyStickerDraft() {
+  return {
+    active: false,
+    width: 720,
+    height: 280,
+    color: STICKER_COLORS[0],
+    size: BRUSH_SIZES[1],
+    strokes: [],
+    currentStroke: null,
+    drawing: false,
+  };
+}
+
+function safeProfile(profile) {
+  return {
+    uid: profile.uid,
+    email: profile.email || "",
+    username: profile.username || "",
+    photoURL: profile.photoURL || "",
+    phone: profile.phone || "",
+    address: profile.address || "",
+  };
+}
+
+function makeToast(message, tone = "info") {
+  return {
+    id: `${Date.now()}-${Math.random().toString(16).slice(2)}`,
+    tone,
+    message,
+  };
+}
+
+const firebaseServices = FIREBASE_SDK_READY
+  ? (() => {
+      const app = initializeApp(firebaseConfig);
+      return {
+        app,
+        auth: getAuth(app),
+        db: getFirestore(app),
+        storage: getStorage(app),
+      };
+    })()
+  : null;
+
+createApp({
+  template: `
+    <div class="app-shell">
+      <div class="topbar">
+        <div class="brand">
+          <div class="brand-badge">SN</div>
+          <div class="brand-copy">
+            <h1>Signal Nest Chatroom</h1>
+            <p>Realtime Firebase chatrooms with replies, reactions, blocking, AI, and custom stickers.</p>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <div class="status-pill" :class="configReady ? 'success' : 'warning'">
+            {{ configReady ? 'Firebase configured' : 'Firebase config required' }}
+          </div>
+          <button
+            v-if="user"
+            type="button"
+            class="ghost-btn mobile-only"
+            @click="ui.mobileSidebarOpen = !ui.mobileSidebarOpen"
+          >
+            {{ ui.mobileSidebarOpen ? 'Close menu' : 'Open menu' }}
+          </button>
+        </div>
+      </div>
+
+      <div class="toast-stack" v-if="toasts.length">
+        <div v-for="toast in toasts" :key="toast.id" class="toast" :class="'callout ' + toast.tone">
+          {{ toast.message }}
+        </div>
+      </div>
+
+      <div v-if="!configReady" class="setup-banner stack" style="margin-bottom: 16px;">
+        <div class="list-header">
+          <strong>Firebase setup required</strong>
+          <span class="room-badge">Edit <code>src/config.js</code></span>
+        </div>
+        <p class="muted">
+          Replace the placeholder values in <code>src/config.js</code>, enable Email/Password and Google auth,
+          deploy the included Firestore and Storage rules, then reload the page.
+        </p>
+      </div>
+
+      <main v-if="!user" class="auth-layout">
+        <section class="hero-card">
+          <div class="stack">
+            <div class="auth-copy">
+              <h2>Spec coverage is built into the app surface</h2>
+              <p>
+                Auth, profile editing, private and group chatrooms, invites, images, replies, reactions, blocking,
+                notifications, AI chat, and custom sticker drawing are all discoverable in the UI.
+              </p>
+            </div>
+            <div class="hero-grid">
+              <div class="hero-stat">
+                <strong>Auth + profile</strong>
+                <p class="muted">Email sign up/sign in, Google sign in, editable profile fields, and photo upload.</p>
+              </div>
+              <div class="hero-stat">
+                <strong>Realtime chatrooms</strong>
+                <p class="muted">Full room history, DM creation, group invites, unread indicators, and search.</p>
+              </div>
+              <div class="hero-stat">
+                <strong>Advanced messaging</strong>
+                <p class="muted">Edit, unsend, safe text rendering, replies, emoji reactions, image sending, and block logic.</p>
+              </div>
+              <div class="hero-stat">
+                <strong>Bonus features</strong>
+                <p class="muted">Browser notifications, AI assist, and a sticker canvas with colors and brush sizes.</p>
+              </div>
+            </div>
+          </div>
+          <div class="callout info">
+            Tip: sign in, open the profile modal, then create a DM or group room from the member directory.
+          </div>
+        </section>
+
+        <section class="auth-card stack">
+          <div class="list-header">
+            <div>
+              <div class="panel-title">{{ authMode === 'signup' ? 'Create your account' : 'Sign in to continue' }}</div>
+              <p class="panel-copy">This uses real Firebase Authentication when <code>src/config.js</code> is configured.</p>
+            </div>
+            <div class="tab-row">
+              <button type="button" :class="{ active: authMode === 'signin' }" @click="authMode = 'signin'">Sign in</button>
+              <button type="button" :class="{ active: authMode === 'signup' }" @click="authMode = 'signup'">Sign up</button>
+            </div>
+          </div>
+
+          <div class="field" v-if="authMode === 'signup'">
+            <label for="signup-username">Username</label>
+            <input id="signup-username" v-model.trim="authForm.username" placeholder="How your name appears in chatrooms">
+          </div>
+
+          <div class="field">
+            <label for="auth-email">Email</label>
+            <input id="auth-email" v-model.trim="authForm.email" type="email" placeholder="name@example.com">
+          </div>
+
+          <div class="field">
+            <label for="auth-password">Password</label>
+            <input id="auth-password" v-model="authForm.password" type="password" placeholder="At least 6 characters">
+          </div>
+
+          <div v-if="authError" class="callout error">{{ authError }}</div>
+
+          <div class="action-row">
+            <button type="button" class="btn" :disabled="!configReady || ui.authBusy" @click="handleEmailAuth">
+              {{ ui.authBusy ? 'Working...' : authMode === 'signup' ? 'Create account' : 'Sign in' }}
+            </button>
+            <button type="button" class="ghost-btn" :disabled="!configReady || ui.authBusy" @click="handleGoogleAuth">
+              Continue with Google
+            </button>
+          </div>
+        </section>
+      </main>
+
+      <main v-else class="workspace">
+        <aside class="sidebar" :class="{ open: ui.mobileSidebarOpen }">
+          <section class="sidebar-section stack">
+            <div class="user-row" style="padding: 0; background: transparent; border: none;">
+              <div class="avatar-lg">
+                <img v-if="resolvedProfile.photoURL" :src="resolvedProfile.photoURL" alt="">
+                <span v-else>{{ initialsFor(resolvedProfile.username || resolvedProfile.email) }}</span>
+              </div>
+              <div>
+                <strong>{{ resolvedProfile.username || 'Complete your profile' }}</strong>
+                <p class="room-meta">{{ resolvedProfile.email }}</p>
+                <p class="tiny-copy">{{ resolvedProfile.phone || 'No phone saved yet' }}</p>
+              </div>
+              <div class="action-row">
+                <button type="button" class="ghost-btn" @click="openProfileModal">Edit profile</button>
+                <button type="button" class="danger-btn" @click="handleSignOut">Sign out</button>
+              </div>
+            </div>
+            <div class="action-row">
+              <button type="button" class="btn" @click="openGroupModal">New group</button>
+              <button type="button" class="ghost-btn" @click="openSearchModal">Search all messages</button>
+            </div>
+            <div class="action-row">
+              <button type="button" class="ghost-btn" @click="requestNotifications">
+                {{ notificationStatusLabel }}
+              </button>
+              <button type="button" class="ghost-btn" @click="ui.showAiModal = true">AI settings</button>
+            </div>
+          </section>
+
+          <section class="sidebar-section stack" style="flex: 1; min-height: 0;">
+            <div class="list-header">
+              <div>
+                <div class="panel-title">Your chatrooms</div>
+                <p class="panel-copy">Private and group rooms update in real time.</p>
+              </div>
+            </div>
+            <div class="sidebar-scroll">
+              <button
+                v-for="room in sortedRooms"
+                :key="room.id"
+                type="button"
+                class="room-row"
+                :class="{ active: activeRoomId === room.id }"
+                @click="openRoom(room.id)"
+              >
+                <div class="avatar">
+                  <img v-if="roomAvatar(room)" :src="roomAvatar(room)" alt="">
+                  <span v-else>{{ initialsFor(roomTitle(room)) }}</span>
+                </div>
+                <div style="min-width: 0; text-align: left;">
+                  <div class="row" style="justify-content: space-between;">
+                    <strong>{{ roomTitle(room) }}</strong>
+                    <span class="tiny-copy">{{ formatDateTime(room.updatedAt) }}</span>
+                  </div>
+                  <p class="room-meta">{{ roomSubtitle(room) }}</p>
+                  <p class="tiny-copy" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+                    {{ room.lastMessage?.senderName ? room.lastMessage.senderName + ': ' : '' }}{{ room.lastMessage?.preview || 'No messages yet' }}
+                  </p>
+                </div>
+                <div class="action-row">
+                  <span v-if="unreadForRoom(room) > 0" class="room-badge">{{ unreadForRoom(room) }} unread</span>
+                  <span class="room-badge">{{ room.type === 'dm' ? 'DM' : room.memberIds.length + ' members' }}</span>
+                </div>
+              </button>
+              <div v-if="!sortedRooms.length" class="callout warning">
+                No chatrooms yet. Start a DM from the member directory or create a group.
+              </div>
+            </div>
+          </section>
+
+          <section class="sidebar-section stack" style="flex: 1; min-height: 0;">
+            <div class="list-header">
+              <div>
+                <div class="panel-title">Member directory</div>
+                <p class="panel-copy">Create DMs, invite to groups, or block users.</p>
+              </div>
+            </div>
+            <input v-model.trim="ui.directorySearch" class="search-input" placeholder="Search members by username or email">
+            <div class="sidebar-scroll">
+              <div v-for="profile in filteredDirectoryProfiles" :key="profile.uid" class="user-row">
+                <div class="avatar">
+                  <img v-if="profile.photoURL" :src="profile.photoURL" alt="">
+                  <span v-else>{{ initialsFor(profile.username || profile.email) }}</span>
+                </div>
+                <div style="min-width: 0;">
+                  <strong>{{ profile.username || profile.email }}</strong>
+                  <p class="room-meta">{{ profile.email }}</p>
+                  <p class="tiny-copy">{{ blockRelationshipLabel(profile.uid) }}</p>
+                </div>
+                <div class="action-row">
+                  <button type="button" class="soft-btn" @click="createDirectRoom(profile)">Open DM</button>
+                  <button
+                    type="button"
+                    :class="isBlockedByMe(profile.uid) ? 'warning-btn' : 'danger-btn'"
+                    @click="toggleBlock(profile.uid)"
+                  >
+                    {{ isBlockedByMe(profile.uid) ? 'Unblock' : 'Block' }}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
+        </aside>
+
+        <section class="chat-panel">
+          <div v-if="!activeRoom" class="empty-state">
+            <div class="stack" style="max-width: 520px;">
+              <h2>Choose a chatroom</h2>
+              <p class="muted">
+                Use the member directory to open a direct message or create a group chat. The app loads full message
+                history for the room you select.
+              </p>
+            </div>
+          </div>
+
+          <template v-else>
+            <header class="chat-header">
+              <div class="row">
+                <div class="avatar">
+                  <img v-if="roomAvatar(activeRoom)" :src="roomAvatar(activeRoom)" alt="">
+                  <span v-else>{{ initialsFor(roomTitle(activeRoom)) }}</span>
+                </div>
+                <div>
+                  <strong>{{ roomTitle(activeRoom) }}</strong>
+                  <p class="room-meta">{{ roomSubtitle(activeRoom) }}</p>
+                  <div class="pill-row">
+                    <span class="room-badge" v-if="activeRoom.type === 'group'">Group chat</span>
+                    <span class="room-badge" v-else>Direct message</span>
+                    <span class="room-badge" v-if="activeRoom.memberIds.length">{{ activeRoom.memberIds.length }} members</span>
+                  </div>
+                </div>
+              </div>
+              <div class="chat-tools">
+                <input v-model.trim="ui.roomSearchTerm" class="search-input" placeholder="Filter current room messages">
+                <button v-if="activeRoom.type === 'group'" type="button" class="ghost-btn" @click="openInviteModal">
+                  Invite members
+                </button>
+                <button
+                  v-if="activePeer"
+                  type="button"
+                  :class="isBlockedByMe(activePeer.uid) ? 'warning-btn' : 'danger-btn'"
+                  @click="toggleBlock(activePeer.uid)"
+                >
+                  {{ isBlockedByMe(activePeer.uid) ? 'Unblock member' : 'Block member' }}
+                </button>
+              </div>
+            </header>
+
+            <div class="message-region">
+              <div v-if="activeDmBlockState.blocked" class="warning-banner" style="margin: 14px 20px 0;">
+                {{ activeDmBlockState.message }}
+              </div>
+
+              <div class="message-list" ref="messageListEl">
+                <div v-if="!visibleMessages.length" class="empty-state" style="padding: 18px;">
+                  <div class="stack">
+                    <h2>No visible messages yet</h2>
+                    <p class="muted">
+                      Send the first message, or adjust block/search filters if you're expecting content here.
+                    </p>
+                  </div>
+                </div>
+
+                <div
+                  v-for="message in visibleMessages"
+                  :key="message.id"
+                  class="message-row"
+                  :class="{ own: message.senderId === user.uid }"
+                >
+                  <div v-if="message.senderId !== user.uid" class="avatar">
+                    <img v-if="message.senderPhotoURL" :src="message.senderPhotoURL" alt="">
+                    <span v-else>{{ initialsFor(message.senderName || message.senderEmail) }}</span>
+                  </div>
+
+                  <div class="message-bubble-wrap">
+                    <div v-if="message.senderId !== user.uid" class="message-author">
+                      {{ message.senderName || message.senderEmail || 'Unknown member' }}
+                    </div>
+
+                    <div
+                      class="message-bubble"
+                      :class="{ highlighted: ui.highlightMessageId === message.id, unsent: message.unsent }"
+                      :ref="(element) => registerMessageElement(message.id, element)"
+                    >
+                      <div v-if="message.replyTo" class="reply-preview">
+                        <button type="button" @click="focusOriginalMessage(message.replyTo.id)">
+                          <strong>{{ replySenderLabel(message.replyTo) }}</strong>
+                          <div class="muted">{{ replyPreviewText(message.replyTo) }}</div>
+                        </button>
+                      </div>
+
+                      <p v-if="message.unsent" class="message-text"><em>This message was unsent.</em></p>
+                      <template v-else-if="message.type === 'image'">
+                        <div class="message-media">
+                          <img :src="message.imageUrl" :alt="message.fileName || 'Shared image'">
+                        </div>
+                        <p v-if="message.text" class="message-text" style="margin-top: 10px;">{{ message.text }}</p>
+                      </template>
+                      <template v-else-if="message.type === 'sticker'">
+                        <div class="sticker-media">
+                          <img
+                            :src="message.imageUrl"
+                            :alt="'Sticker from ' + (message.senderName || 'member')"
+                            :style="{ width: stickerRenderWidth(message) + 'px' }"
+                          >
+                        </div>
+                      </template>
+                      <template v-else>
+                        <p class="message-text">{{ message.text }}</p>
+                      </template>
+
+                      <div class="message-meta">
+                        <span>{{ formatDateTime(message.createdAt) }}</span>
+                        <span v-if="message.editedAt && !message.unsent">Edited</span>
+                        <span v-if="message.type === 'bot'">AI response</span>
+                        <span v-if="message.type === 'system'">System</span>
+                      </div>
+                    </div>
+
+                    <div class="reaction-row" v-if="reactionEntries(message).length">
+                      <button
+                        v-for="entry in reactionEntries(message)"
+                        :key="entry.emoji"
+                        type="button"
+                        class="emoji-chip"
+                        :class="{ active: entry.active }"
+                        @click="toggleReaction(message, entry.emoji)"
+                      >
+                        {{ entry.emoji }} {{ entry.count }}
+                      </button>
+                    </div>
+
+                    <div class="message-actions" v-if="!message.unsent && message.type !== 'system'">
+                      <button type="button" class="mini-btn" @click="startReply(message)">Reply</button>
+                      <button
+                        v-if="message.senderId === user.uid && message.type === 'text'"
+                        type="button"
+                        class="mini-btn"
+                        @click="startEdit(message)"
+                      >
+                        Edit
+                      </button>
+                      <button
+                        v-if="message.senderId === user.uid"
+                        type="button"
+                        class="mini-btn"
+                        @click="unsendMessage(message)"
+                      >
+                        Unsend
+                      </button>
+                      <button
+                        v-for="emoji in REACTION_OPTIONS"
+                        :key="emoji + '-' + message.id"
+                        type="button"
+                        class="mini-btn"
+                        :class="{ active: hasReacted(message, emoji) }"
+                        @click="toggleReaction(message, emoji)"
+                      >
+                        {{ emoji }}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="composer-shell">
+                <div v-if="replyingTo" class="reply-draft" style="margin-bottom: 12px;">
+                  <div class="modal-header">
+                    <div>
+                      <strong>Replying to {{ replySenderLabel(replyingTo) }}</strong>
+                      <p class="muted">{{ replyPreviewText(replyingTo) }}</p>
+                    </div>
+                    <button type="button" class="ghost-btn" @click="clearReply">Cancel reply</button>
+                  </div>
+                </div>
+
+                <div v-if="ui.editingMessageId" class="reply-draft" style="margin-bottom: 12px;">
+                  <div class="modal-header">
+                    <div>
+                      <strong>Editing your message</strong>
+                      <p class="muted">Save to update the original message in place.</p>
+                    </div>
+                    <button type="button" class="ghost-btn" @click="cancelEdit">Cancel edit</button>
+                  </div>
+                </div>
+
+                <div class="composer-card" v-if="stickerDraft.active">
+                  <div class="sticker-studio">
+                    <div class="modal-header">
+                      <div>
+                        <strong>Draw a custom sticker</strong>
+                        <p class="muted">The message composer becomes a canvas while drawing. After sending, the sticker cannot be edited.</p>
+                      </div>
+                      <div class="action-row">
+                        <button type="button" class="ghost-btn" @click="clearSticker">Clear</button>
+                        <button type="button" class="ghost-btn" @click="closeStickerMode">Cancel</button>
+                      </div>
+                    </div>
+
+                    <div class="pill-row">
+                      <span class="canvas-chip">Colors</span>
+                      <button
+                        v-for="color in STICKER_COLORS"
+                        :key="color"
+                        type="button"
+                        class="color-dot"
+                        :class="{ active: stickerDraft.color === color }"
+                        :style="{ backgroundColor: color }"
+                        @click="stickerDraft.color = color"
+                      ></button>
+                    </div>
+
+                    <div class="pill-row">
+                      <span class="canvas-chip">Brush</span>
+                      <button
+                        v-for="size in BRUSH_SIZES"
+                        :key="size"
+                        type="button"
+                        class="brush-dot"
+                        :class="{ active: stickerDraft.size === size }"
+                        @click="stickerDraft.size = size"
+                      >
+                        {{ size }}px
+                      </button>
+                    </div>
+
+                    <div class="sticker-canvas-wrap">
+                      <canvas
+                        ref="stickerCanvasEl"
+                        class="sticker-canvas"
+                        @pointerdown="startStroke"
+                        @pointermove="extendStroke"
+                        @pointerup="endStroke"
+                        @pointerleave="endStroke"
+                        @pointercancel="endStroke"
+                      ></canvas>
+                    </div>
+
+                    <div class="composer-footer">
+                      <p class="muted">Drawing position is preserved by sending the full transparent canvas image to Firebase Storage.</p>
+                      <button type="button" class="btn" :disabled="ui.stickerBusy || !stickerDraft.strokes.length" @click="sendSticker">
+                        {{ ui.stickerBusy ? 'Sending sticker...' : 'Send sticker' }}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div v-else class="composer-card">
+                  <div class="toolbar">
+                    <button type="button" class="ghost-btn" @click="triggerImageUpload" :disabled="ui.uploadingImage || !canSendActiveRoom">
+                      {{ ui.uploadingImage ? 'Sending image...' : 'Send image' }}
+                    </button>
+                    <button type="button" class="ghost-btn" @click="openStickerMode" :disabled="!canSendActiveRoom">
+                      Draw sticker
+                    </button>
+                    <button type="button" class="ghost-btn" @click="requestAiReply" :disabled="ui.aiBusy || !ui.composerText.trim()">
+                      {{ ui.aiBusy ? 'Asking AI...' : 'Ask AI in room' }}
+                    </button>
+                  </div>
+                  <textarea
+                    v-model="ui.composerText"
+                    class="message-input"
+                    :disabled="!canSendActiveRoom"
+                    :placeholder="canSendActiveRoom ? 'Write a message. Press Ctrl+Enter to send.' : activeDmBlockState.message"
+                    @keydown.ctrl.enter.prevent="submitComposer"
+                  ></textarea>
+                  <div class="composer-footer">
+                    <p class="muted">
+                      Messages render as plain text so HTML and script tags are shown safely instead of executing.
+                    </p>
+                    <button type="button" class="btn" :disabled="!canSubmitTextMessage" @click="submitComposer">
+                      {{ ui.editingMessageId ? 'Save edit' : 'Send message' }}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </template>
+        </section>
+      </main>
+
+      <input ref="imageInputEl" class="sr-only" type="file" accept="image/*" @change="handleImageSelected">
+      <input ref="profileImageInputEl" class="sr-only" type="file" accept="image/*" @change="handleProfileImageSelected">
+
+      <div v-if="ui.showProfileModal" class="modal-backdrop" @click.self="ui.showProfileModal = false">
+        <div class="modal-card stack">
+          <div class="modal-header">
+            <div>
+              <h3>Edit profile</h3>
+              <p class="panel-copy">All required profile fields are editable and saved in Firestore. The picture is stored in Firebase Storage.</p>
+            </div>
+            <button type="button" class="ghost-btn" @click="ui.showProfileModal = false">Close</button>
+          </div>
+          <div class="row">
+            <div class="avatar-lg">
+              <img v-if="profileDraft.photoURL" :src="profileDraft.photoURL" alt="">
+              <span v-else>{{ initialsFor(profileDraft.username || profileDraft.email) }}</span>
+            </div>
+            <button type="button" class="ghost-btn" @click="triggerProfileImageUpload">Upload profile picture</button>
+          </div>
+          <div class="field">
+            <label>Username</label>
+            <input v-model.trim="profileDraft.username">
+          </div>
+          <div class="field">
+            <label>Email</label>
+            <input v-model.trim="profileDraft.email" type="email">
+          </div>
+          <div class="field">
+            <label>Phone number</label>
+            <input v-model.trim="profileDraft.phone" placeholder="+886 ...">
+          </div>
+          <div class="field">
+            <label>Address</label>
+            <textarea v-model.trim="profileDraft.address"></textarea>
+          </div>
+          <div class="action-row">
+            <button type="button" class="btn" :disabled="ui.savingProfile" @click="saveProfile">
+              {{ ui.savingProfile ? 'Saving...' : 'Save profile' }}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div v-if="ui.showGroupModal" class="modal-backdrop" @click.self="ui.showGroupModal = false">
+        <div class="modal-card stack">
+          <div class="modal-header">
+            <div>
+              <h3>Create a group chat</h3>
+              <p class="panel-copy">Group rooms support full history, real-time updates, invites, reactions, replies, and block-aware rendering.</p>
+            </div>
+            <button type="button" class="ghost-btn" @click="ui.showGroupModal = false">Close</button>
+          </div>
+          <div class="field">
+            <label>Group name</label>
+            <input v-model.trim="ui.groupName" placeholder="Project squad">
+          </div>
+          <div class="field">
+            <label>Find members</label>
+            <input v-model.trim="ui.groupSearch" placeholder="Search members">
+          </div>
+          <div class="pill-row" v-if="selectedGroupProfiles.length">
+            <span class="canvas-chip">Selected members</span>
+            <span v-for="profile in selectedGroupProfiles" :key="profile.uid" class="member-chip">
+              {{ profile.username || profile.email }}
+            </span>
+          </div>
+          <div class="search-results">
+            <div v-for="profile in groupCandidates" :key="profile.uid" class="member-row">
+              <div class="avatar">
+                <img v-if="profile.photoURL" :src="profile.photoURL" alt="">
+                <span v-else>{{ initialsFor(profile.username || profile.email) }}</span>
+              </div>
+              <div>
+                <strong>{{ profile.username || profile.email }}</strong>
+                <p class="room-meta">{{ profile.email }}</p>
+              </div>
+              <button type="button" class="soft-btn" @click="toggleGroupMember(profile.uid)">
+                {{ selectedGroupMemberIds.includes(profile.uid) ? 'Remove' : 'Add' }}
+              </button>
+            </div>
+          </div>
+          <div class="action-row">
+            <button type="button" class="btn" @click="createGroupRoom">Create group</button>
+          </div>
+        </div>
+      </div>
+
+      <div v-if="ui.showInviteModal && activeRoom" class="modal-backdrop" @click.self="ui.showInviteModal = false">
+        <div class="modal-card stack">
+          <div class="modal-header">
+            <div>
+              <h3>Invite members to {{ roomTitle(activeRoom) }}</h3>
+              <p class="panel-copy">Invited members are appended to the room membership list and can immediately load the full room history.</p>
+            </div>
+            <button type="button" class="ghost-btn" @click="ui.showInviteModal = false">Close</button>
+          </div>
+          <div class="field">
+            <label>Search members</label>
+            <input v-model.trim="ui.inviteSearch" placeholder="Search members to invite">
+          </div>
+          <div class="search-results">
+            <div v-for="profile in inviteCandidates" :key="profile.uid" class="member-row">
+              <div class="avatar">
+                <img v-if="profile.photoURL" :src="profile.photoURL" alt="">
+                <span v-else>{{ initialsFor(profile.username || profile.email) }}</span>
+              </div>
+              <div>
+                <strong>{{ profile.username || profile.email }}</strong>
+                <p class="room-meta">{{ profile.email }}</p>
+              </div>
+              <button type="button" class="btn" @click="inviteMember(profile)">Invite</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div v-if="ui.showSearchModal" class="modal-backdrop" @click.self="ui.showSearchModal = false">
+        <div class="modal-card stack">
+          <div class="modal-header">
+            <div>
+              <h3>Search all accessible messages</h3>
+              <p class="panel-copy">This scans every room the signed-in member belongs to and lets you jump to the matching message.</p>
+            </div>
+            <button type="button" class="ghost-btn" @click="ui.showSearchModal = false">Close</button>
+          </div>
+          <div class="row">
+            <input v-model.trim="ui.globalSearchTerm" class="search-input" placeholder="Search all messages">
+            <button type="button" class="btn" :disabled="ui.globalSearchBusy || !ui.globalSearchTerm.trim()" @click="runGlobalSearch">
+              {{ ui.globalSearchBusy ? 'Searching...' : 'Search' }}
+            </button>
+          </div>
+          <div class="search-results">
+            <button
+              v-for="result in globalSearchResults"
+              :key="result.roomId + '-' + result.messageId"
+              type="button"
+              class="result-row"
+              @click="jumpToSearchResult(result)"
+            >
+              <div class="avatar">
+                <span>{{ initialsFor(result.roomTitle) }}</span>
+              </div>
+              <div style="text-align: left;">
+                <strong>{{ result.roomTitle }}</strong>
+                <p class="room-meta">{{ result.senderName }} - {{ formatDateTime(result.createdAt) }}</p>
+                <p class="tiny-copy">{{ result.preview }}</p>
+              </div>
+              <span class="room-badge">Open</span>
+            </button>
+            <div v-if="!globalSearchResults.length && !ui.globalSearchBusy" class="callout warning">
+              No matching messages yet.
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div v-if="ui.showAiModal" class="modal-backdrop" @click.self="ui.showAiModal = false">
+        <div class="modal-card stack">
+          <div class="modal-header">
+            <div>
+              <h3>AI assistant settings</h3>
+              <p class="panel-copy">Choose OpenAI or Gemini, save an API key locally in your browser, then use "Ask AI in room".</p>
+            </div>
+            <button type="button" class="ghost-btn" @click="ui.showAiModal = false">Close</button>
+          </div>
+          <div class="field">
+            <label>Provider</label>
+            <select v-model="aiSettings.provider">
+              <option value="openai">OpenAI</option>
+              <option value="gemini">Gemini</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Model</label>
+            <input v-model.trim="aiSettings.model" placeholder="gpt-4.1-mini or gemini-1.5-flash">
+          </div>
+          <div class="field">
+            <label>API key</label>
+            <input v-model.trim="aiSettings.apiKey" type="password" placeholder="Stored only in this browser">
+          </div>
+          <div class="field">
+            <label>System prompt</label>
+            <textarea v-model.trim="aiSettings.systemPrompt"></textarea>
+          </div>
+          <div class="action-row">
+            <button type="button" class="btn" @click="saveAiSettings">Save AI settings</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  `,
+  setup() {
+    const configReady = ref(FIREBASE_SDK_READY);
+    const authMode = ref("signin");
+    const authForm = reactive({
+      username: "",
+      email: "",
+      password: "",
+    });
+    const authError = ref("");
+    const user = ref(null);
+    const resolvedProfile = reactive({
+      uid: "",
+      email: "",
+      username: "",
+      phone: "",
+      address: "",
+      photoURL: "",
+    });
+    const profileDraft = reactive({
+      email: "",
+      username: "",
+      phone: "",
+      address: "",
+      photoURL: "",
+    });
+    const aiSettings = reactive({
+      ...AI_DEFAULTS,
+      ...readJson("signal-nest-ai-settings", AI_DEFAULTS),
+    });
+    const selectedGroupMemberIds = ref([]);
+    const globalSearchResults = ref([]);
+    const messages = ref([]);
+    const rooms = ref([]);
+    const profiles = ref([]);
+    const blocksByMe = ref([]);
+    const blocksAgainstMe = ref([]);
+    const activeRoomId = ref("");
+    const replyingTo = ref(null);
+    const toasts = ref([]);
+    const stickerDraft = reactive(createEmptyStickerDraft());
+    const ui = reactive({
+      authBusy: false,
+      savingProfile: false,
+      showProfileModal: false,
+      showGroupModal: false,
+      showInviteModal: false,
+      showSearchModal: false,
+      showAiModal: false,
+      mobileSidebarOpen: false,
+      composerText: "",
+      roomSearchTerm: "",
+      directorySearch: "",
+      groupName: "",
+      groupSearch: "",
+      inviteSearch: "",
+      globalSearchTerm: "",
+      editingMessageId: "",
+      globalSearchBusy: false,
+      stickerBusy: false,
+      aiBusy: false,
+      uploadingImage: false,
+      highlightMessageId: "",
+      pendingFocusMessageId: "",
+    });
+    const imageInputEl = ref(null);
+    const profileImageInputEl = ref(null);
+    const stickerCanvasEl = ref(null);
+    const messageListEl = ref(null);
+    const profileImageFile = ref(null);
+    const seenMessageIds = ref({});
+    const previousRoomLastMessageIds = ref({});
+    const messageElementMap = new Map();
+
+    let stopAuth = null;
+    let stopProfile = null;
+    let stopRooms = null;
+    let stopProfiles = null;
+    let stopMessages = null;
+    let stopOutgoingBlocks = null;
+    let stopIncomingBlocks = null;
+
+    const profileMap = computed(() => {
+      const mapped = new Map();
+      profiles.value.forEach((profile) => {
+        mapped.set(profile.uid, profile);
+      });
+      return mapped;
+    });
+
+    const activeRoom = computed(() => rooms.value.find((room) => room.id === activeRoomId.value) || null);
+
+    const activePeer = computed(() => {
+      if (!activeRoom.value || activeRoom.value.type !== "dm" || !user.value) {
+        return null;
+      }
+      const peerId = activeRoom.value.memberIds.find((id) => id !== user.value.uid);
+      return profileMap.value.get(peerId) || null;
+    });
+
+    const notificationStatusLabel = computed(() => {
+      if (!("Notification" in window)) {
+        return "Notifications unsupported";
+      }
+      if (Notification.permission === "granted") {
+        return "Notifications enabled";
+      }
+      if (Notification.permission === "denied") {
+        return "Notifications blocked";
+      }
+      return "Enable notifications";
+    });
+
+    const blockedByMeIds = computed(() => new Set(blocksByMe.value.map((entry) => entry.blockedId)));
+    const blockedMeIds = computed(() => new Set(blocksAgainstMe.value.map((entry) => entry.blockerId)));
+
+    const activeDmBlockState = computed(() => {
+      if (!activeRoom.value || activeRoom.value.type !== "dm" || !activePeer.value) {
+        return { blocked: false, message: "" };
+      }
+
+      if (blockedByMeIds.value.has(activePeer.value.uid)) {
+        return {
+          blocked: true,
+          message: `You blocked ${profileDisplayName(activePeer.value, activePeer.value.email)}. Direct messages are disabled until you unblock them.`,
+        };
+      }
+
+      if (blockedMeIds.value.has(activePeer.value.uid)) {
+        return {
+          blocked: true,
+          message: `${profileDisplayName(activePeer.value, activePeer.value.email)} blocked you. The direct message remains readable, but new messages cannot be sent.`,
+        };
+      }
+
+      return { blocked: false, message: "" };
+    });
+
+    const canSendActiveRoom = computed(() => !!activeRoom.value && !activeDmBlockState.value.blocked);
+
+    const canSubmitTextMessage = computed(() => {
+      return !!activeRoom.value && !!ui.composerText.trim() && (!activeDmBlockState.value.blocked || !!ui.editingMessageId);
+    });
+
+    const sortedRooms = computed(() =>
+      [...rooms.value].sort((left, right) => (toDate(right.updatedAt)?.getTime() || 0) - (toDate(left.updatedAt)?.getTime() || 0)),
+    );
+
+    const filteredDirectoryProfiles = computed(() => {
+      const search = ui.directorySearch.trim().toLowerCase();
+      return profiles.value
+        .filter((profile) => profile.uid !== user.value?.uid)
+        .filter((profile) => {
+          if (!search) {
+            return true;
+          }
+          return [profile.username, profile.email].some((value) => value?.toLowerCase().includes(search));
+        });
+    });
+
+    const selectedGroupProfiles = computed(() =>
+      selectedGroupMemberIds.value
+        .map((uid) => profileMap.value.get(uid))
+        .filter(Boolean),
+    );
+
+    const groupCandidates = computed(() => {
+      const search = ui.groupSearch.trim().toLowerCase();
+      return profiles.value
+        .filter((profile) => profile.uid !== user.value?.uid)
+        .filter((profile) => {
+          if (!search) {
+            return true;
+          }
+          return [profile.username, profile.email].some((value) => value?.toLowerCase().includes(search));
+        });
+    });
+
+    const inviteCandidates = computed(() => {
+      const room = activeRoom.value;
+      if (!room) {
+        return [];
+      }
+
+      const search = ui.inviteSearch.trim().toLowerCase();
+      return profiles.value
+        .filter((profile) => !room.memberIds.includes(profile.uid))
+        .filter((profile) => profile.uid !== user.value?.uid)
+        .filter((profile) => {
+          if (!search) {
+            return true;
+          }
+          return [profile.username, profile.email].some((value) => value?.toLowerCase().includes(search));
+        });
+    });
+
+    const visibleMessages = computed(() => {
+      const search = ui.roomSearchTerm.trim().toLowerCase();
+      return messages.value
+        .filter((message) => !isMessageHiddenForCurrentUser(message))
+        .filter((message) => {
+          if (!search) {
+            return true;
+          }
+          return [
+            message.text,
+            message.senderName,
+            message.senderEmail,
+            message.replyTo?.text,
+            message.fileName,
+          ]
+            .filter(Boolean)
+            .some((value) => String(value).toLowerCase().includes(search));
+        });
+    });
+
+    function pushToast(message, tone = "info") {
+      const toast = makeToast(message, tone);
+      toasts.value = [...toasts.value, toast];
+      window.setTimeout(() => {
+        toasts.value = toasts.value.filter((item) => item.id !== toast.id);
+      }, 3200);
+    }
+
+    function roomTitle(room) {
+      if (!room) {
+        return "";
+      }
+
+      if (room.type === "group") {
+        return room.name || "Untitled group";
+      }
+
+      const peerId = room.memberIds.find((id) => id !== user.value?.uid);
+      const peerProfile = profileMap.value.get(peerId);
+      return profileDisplayName(peerProfile, peerProfile?.email || "Direct message");
+    }
+
+    function roomSubtitle(room) {
+      if (!room) {
+        return "";
+      }
+
+      if (room.type === "group") {
+        return room.memberIds
+          .map((uid) => profileDisplayName(profileMap.value.get(uid), profileMap.value.get(uid)?.email))
+          .join(", ");
+      }
+
+      const peer = activePeer.value && activeRoom.value?.id === room.id
+        ? activePeer.value
+        : profileMap.value.get(room.memberIds.find((id) => id !== user.value?.uid));
+      return peer?.email || "Direct message";
+    }
+
+    function roomAvatar(room) {
+      if (!room) {
+        return "";
+      }
+
+      if (room.type === "group") {
+        return "";
+      }
+
+      const peerId = room.memberIds.find((id) => id !== user.value?.uid);
+      return profileMap.value.get(peerId)?.photoURL || "";
+    }
+
+    function unreadForRoom(room) {
+      const lastSeenId = seenMessageIds.value[room.id];
+      if (!room.lastMessage?.id || !user.value) {
+        return 0;
+      }
+      if (room.lastMessage.senderId === user.value.uid) {
+        return 0;
+      }
+      return room.lastMessage.id === lastSeenId ? 0 : 1;
+    }
+
+    function replyPreviewText(replyTo) {
+      if (!replyTo) {
+        return "";
+      }
+      if (replyTo.senderId && isMessageHiddenForCurrentUser({ senderId: replyTo.senderId, type: replyTo.type || "text" })) {
+        return "Blocked message";
+      }
+      if (replyTo.unsent) {
+        return "Original message was unsent.";
+      }
+      if (replyTo.type === "image") {
+        return replyTo.text?.trim() ? `Image: ${replyTo.text.trim()}` : "Image message";
+      }
+      if (replyTo.type === "sticker") {
+        return "Custom sticker";
+      }
+      return replyTo.text || "Message";
+    }
+
+    function replySenderLabel(replyTo) {
+      if (!replyTo) {
+        return "Original message";
+      }
+      if (replyTo.senderId && isMessageHiddenForCurrentUser({ senderId: replyTo.senderId, type: replyTo.type || "text" })) {
+        return "Blocked member";
+      }
+      return replyTo.senderName || "Original message";
+    }
+
+    function stickerRenderWidth(message) {
+      return Math.min(message.stickerWidth || 360, 420);
+    }
+
+    function reactionEntries(message) {
+      const reactions = message.reactions || {};
+      return Object.entries(reactions)
+        .filter(([, members]) => Array.isArray(members) && members.length)
+        .map(([emoji, members]) => ({
+          emoji,
+          count: members.length,
+          active: members.includes(user.value?.uid),
+        }));
+    }
+
+    function hasReacted(message, emoji) {
+      return Array.isArray(message.reactions?.[emoji]) && message.reactions[emoji].includes(user.value?.uid);
+    }
+
+    function isMessageHiddenForCurrentUser(message, room = activeRoom.value) {
+      if (!room || room.type !== "group" || message.type === "system") {
+        return false;
+      }
+      return blockedByMeIds.value.has(message.senderId) || blockedMeIds.value.has(message.senderId);
+    }
+
+    function registerMessageElement(id, element) {
+      if (element) {
+        messageElementMap.set(id, element);
+      } else {
+        messageElementMap.delete(id);
+      }
+    }
+
+    function resetProfileDraft() {
+      profileDraft.email = resolvedProfile.email || "";
+      profileDraft.username = resolvedProfile.username || "";
+      profileDraft.phone = resolvedProfile.phone || "";
+      profileDraft.address = resolvedProfile.address || "";
+      profileDraft.photoURL = resolvedProfile.photoURL || "";
+      profileImageFile.value = null;
+    }
+
+    async function ensureProfile(currentUser) {
+      const profileRef = doc(firebaseServices.db, "profiles", currentUser.uid);
+      const profileSnapshot = await getDoc(profileRef);
+      const base = {
+        uid: currentUser.uid,
+        email: currentUser.email || "",
+        username: currentUser.displayName || (currentUser.email ? currentUser.email.split("@")[0] : "Member"),
+        phone: "",
+        address: "",
+        photoURL: currentUser.photoURL || "",
+        keywords: buildKeywords(currentUser.displayName || "", currentUser.email || ""),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+
+      if (!profileSnapshot.exists()) {
+        await setDoc(profileRef, base);
+      } else {
+        const existing = profileSnapshot.data();
+        await updateDoc(profileRef, {
+          email: currentUser.email || existing.email || "",
+          photoURL: existing.photoURL || currentUser.photoURL || "",
+          username: existing.username || base.username,
+          keywords: buildKeywords(existing.username || base.username, currentUser.email || existing.email || ""),
+          updatedAt: serverTimestamp(),
+        });
+      }
+    }
+
+    function mapRoom(snapshotDoc) {
+      const data = snapshotDoc.data();
+      return {
+        id: snapshotDoc.id,
+        ...data,
+      };
+    }
+
+    function mapMessage(snapshotDoc) {
+      const data = snapshotDoc.data();
+      return {
+        id: snapshotDoc.id,
+        reactions: data.reactions || {},
+        ...data,
+      };
+    }
+
+    function clearRealtimeSubscriptions() {
+      [stopProfile, stopRooms, stopProfiles, stopMessages, stopOutgoingBlocks, stopIncomingBlocks]
+        .filter(Boolean)
+        .forEach((unsubscribe) => unsubscribe());
+      stopProfile = null;
+      stopRooms = null;
+      stopProfiles = null;
+      stopMessages = null;
+      stopOutgoingBlocks = null;
+      stopIncomingBlocks = null;
+      rooms.value = [];
+      messages.value = [];
+      profiles.value = [];
+      blocksByMe.value = [];
+      blocksAgainstMe.value = [];
+      activeRoomId.value = "";
+      previousRoomLastMessageIds.value = {};
+      messageElementMap.clear();
+    }
+
+    function subscribeProfile(uid) {
+      const profileRef = doc(firebaseServices.db, "profiles", uid);
+      stopProfile = onSnapshot(profileRef, (snapshot) => {
+        if (!snapshot.exists()) {
+          return;
+        }
+        const data = snapshot.data();
+        Object.assign(resolvedProfile, safeProfile(data));
+        resetProfileDraft();
+      });
+    }
+
+    function subscribeProfiles() {
+      stopProfiles = onSnapshot(collection(firebaseServices.db, "profiles"), (snapshot) => {
+        profiles.value = snapshot.docs.map((entry) => safeProfile(entry.data()));
+      });
+    }
+
+    function notifyUnread(room) {
+      if (!("Notification" in window) || Notification.permission !== "granted") {
+        return;
+      }
+      if (!room.lastMessage || room.lastMessage.senderId === user.value?.uid) {
+        return;
+      }
+      const isActiveVisible = activeRoomId.value === room.id && !document.hidden;
+      if (isActiveVisible) {
+        return;
+      }
+      const notification = new Notification(roomTitle(room), {
+        body: room.lastMessage.preview || "New unread message",
+        icon: roomAvatar(room) || DEFAULT_AVATAR,
+      });
+      notification.onclick = () => {
+        window.focus();
+        openRoom(room.id);
+      };
+    }
+
+    function subscribeRooms() {
+      const roomQuery = query(
+        collection(firebaseServices.db, "rooms"),
+        where("memberIds", "array-contains", user.value.uid),
+        orderBy("updatedAt", "desc"),
+      );
+
+      stopRooms = onSnapshot(roomQuery, (snapshot) => {
+        const nextRooms = snapshot.docs.map(mapRoom);
+        const nextLastMap = {};
+        nextRooms.forEach((room) => {
+          nextLastMap[room.id] = room.lastMessage?.id || "";
+          const previousId = previousRoomLastMessageIds.value[room.id];
+          const hasSeenRoomBefore = Object.prototype.hasOwnProperty.call(previousRoomLastMessageIds.value, room.id);
+          if (hasSeenRoomBefore && room.lastMessage?.id && previousId !== room.lastMessage.id) {
+            notifyUnread(room);
+          }
+        });
+        previousRoomLastMessageIds.value = nextLastMap;
+        rooms.value = nextRooms;
+        if (activeRoomId.value && !nextRooms.some((room) => room.id === activeRoomId.value)) {
+          activeRoomId.value = "";
+        }
+        if (!activeRoomId.value && nextRooms.length) {
+          activeRoomId.value = nextRooms[0].id;
+        }
+      });
+    }
+
+    function subscribeBlocks() {
+      stopOutgoingBlocks = onSnapshot(
+        query(collection(firebaseServices.db, "blocks"), where("blockerId", "==", user.value.uid)),
+        (snapshot) => {
+          blocksByMe.value = snapshot.docs.map((entry) => entry.data());
+        },
+      );
+      stopIncomingBlocks = onSnapshot(
+        query(collection(firebaseServices.db, "blocks"), where("blockedId", "==", user.value.uid)),
+        (snapshot) => {
+          blocksAgainstMe.value = snapshot.docs.map((entry) => entry.data());
+        },
+      );
+    }
+
+    function subscribeMessages(roomId) {
+      if (stopMessages) {
+        stopMessages();
+      }
+      messages.value = [];
+      messageElementMap.clear();
+
+      const roomMessagesQuery = query(
+        collection(firebaseServices.db, "rooms", roomId, "messages"),
+        orderBy("createdAt", "asc"),
+      );
+
+      stopMessages = onSnapshot(roomMessagesQuery, (snapshot) => {
+        messages.value = snapshot.docs.map(mapMessage);
+        nextTick(() => {
+          if (!document.hidden) {
+            markRoomAsSeen(roomId);
+          }
+          if (ui.pendingFocusMessageId) {
+            focusOriginalMessage(ui.pendingFocusMessageId);
+            ui.pendingFocusMessageId = "";
+          } else {
+            scrollMessageListToBottom();
+          }
+        });
+      });
+    }
+
+    function scrollMessageListToBottom() {
+      if (!messageListEl.value) {
+        return;
+      }
+      messageListEl.value.scrollTop = messageListEl.value.scrollHeight;
+    }
+
+    function roomStoragePath(roomId, kind, fileName) {
+      const cleanName = fileName.replace(/[^a-z0-9._-]/gi, "_").toLowerCase();
+      return `room-media/${roomId}/${user.value.uid}/${kind}/${Date.now()}-${cleanName}`;
+    }
+
+    async function uploadFile(path, file) {
+      const objectRef = storageRef(firebaseServices.storage, path);
+      await uploadBytes(objectRef, file);
+      const imageUrl = await getDownloadURL(objectRef);
+      return {
+        imageUrl,
+        storagePath: objectRef.fullPath,
+      };
+    }
+
+    async function writeRoomMessage(roomId, payload, options = {}) {
+      const roomRef = doc(firebaseServices.db, "rooms", roomId);
+      const messagesRef = collection(firebaseServices.db, "rooms", roomId, "messages");
+      const messageRef = await addDoc(messagesRef, {
+        ...payload,
+        roomId,
+        senderId: user.value.uid,
+        senderName: resolvedProfile.username || resolvedProfile.email,
+        senderEmail: resolvedProfile.email,
+        senderPhotoURL: resolvedProfile.photoURL || "",
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+        reactions: {},
+      });
+
+      if (options.skipRoomUpdate) {
+        return messageRef.id;
+      }
+
+      await updateDoc(roomRef, {
+        updatedAt: serverTimestamp(),
+        lastMessage: {
+          id: messageRef.id,
+          senderId: user.value.uid,
+          senderName: resolvedProfile.username || resolvedProfile.email,
+          preview: messagePreview(payload),
+          createdAt: new Date().toISOString(),
+        },
+      });
+      return messageRef.id;
+    }
+
+    async function handleEmailAuth() {
+      if (!configReady.value) {
+        return;
+      }
+
+      authError.value = "";
+      ui.authBusy = true;
+      try {
+        if (authMode.value === "signup") {
+          const credential = await createUserWithEmailAndPassword(
+            firebaseServices.auth,
+            authForm.email,
+            authForm.password,
+          );
+          if (authForm.username.trim()) {
+            await updateAuthProfile(credential.user, { displayName: authForm.username.trim() });
+          }
+          await ensureProfile(credential.user);
+        } else {
+          await signInWithEmailAndPassword(firebaseServices.auth, authForm.email, authForm.password);
+        }
+        authForm.password = "";
+      } catch (error) {
+        authError.value = formatError(error);
+      } finally {
+        ui.authBusy = false;
+      }
+    }
+
+    async function handleGoogleAuth() {
+      if (!configReady.value) {
+        return;
+      }
+
+      authError.value = "";
+      ui.authBusy = true;
+      try {
+        const provider = new GoogleAuthProvider();
+        const credential = await signInWithPopup(firebaseServices.auth, provider);
+        await ensureProfile(credential.user);
+      } catch (error) {
+        authError.value = formatError(error);
+      } finally {
+        ui.authBusy = false;
+      }
+    }
+
+    async function handleSignOut() {
+      await signOut(firebaseServices.auth);
+    }
+
+    async function openProfileModal() {
+      resetProfileDraft();
+      ui.showProfileModal = true;
+    }
+
+    function triggerProfileImageUpload() {
+      profileImageInputEl.value?.click();
+    }
+
+    async function handleProfileImageSelected(event) {
+      const file = event.target.files?.[0];
+      if (!file) {
+        return;
+      }
+      profileImageFile.value = file;
+      profileDraft.photoURL = URL.createObjectURL(file);
+      event.target.value = "";
+    }
+
+    async function saveProfile() {
+      if (!user.value) {
+        return;
+      }
+
+      ui.savingProfile = true;
+      try {
+        let photoURL = profileDraft.photoURL || resolvedProfile.photoURL || "";
+        if (profileImageFile.value) {
+          const upload = await uploadFile(
+            `profile-images/${user.value.uid}/${Date.now()}-${profileImageFile.value.name}`,
+            profileImageFile.value,
+          );
+          photoURL = upload.imageUrl;
+        }
+
+        if (profileDraft.email.trim() && profileDraft.email.trim() !== user.value.email) {
+          await updateEmail(firebaseServices.auth.currentUser, profileDraft.email.trim());
+        }
+
+        await updateDoc(doc(firebaseServices.db, "profiles", user.value.uid), {
+          email: profileDraft.email.trim() || user.value.email || "",
+          username: profileDraft.username.trim() || profileDraft.email.trim() || "Member",
+          phone: profileDraft.phone.trim(),
+          address: profileDraft.address.trim(),
+          photoURL,
+          keywords: buildKeywords(profileDraft.username.trim(), profileDraft.email.trim()),
+          updatedAt: serverTimestamp(),
+        });
+
+        await updateAuthProfile(firebaseServices.auth.currentUser, {
+          displayName: profileDraft.username.trim() || user.value.displayName || "",
+          photoURL,
+        });
+
+        ui.showProfileModal = false;
+        pushToast("Profile saved.", "success");
+      } catch (error) {
+        pushToast(`Profile save failed: ${formatError(error)}`, "error");
+      } finally {
+        ui.savingProfile = false;
+      }
+    }
+
+    async function createDirectRoom(profile) {
+      const dmKey = buildDmKey([user.value.uid, profile.uid]);
+      const existing = rooms.value.find((room) => room.type === "dm" && room.dmKey === dmKey);
+      if (existing) {
+        openRoom(existing.id);
+        return;
+      }
+
+      try {
+        const roomRef = await addDoc(collection(firebaseServices.db, "rooms"), {
+          type: "dm",
+          name: "",
+          createdBy: user.value.uid,
+          dmKey,
+          memberIds: sortUniqueIds([user.value.uid, profile.uid]),
+          updatedAt: serverTimestamp(),
+          createdAt: serverTimestamp(),
+          lastMessage: null,
+        });
+        openRoom(roomRef.id);
+        pushToast(`Direct message ready with ${profileDisplayName(profile, profile.email)}.`, "success");
+      } catch (error) {
+        pushToast(`Could not create DM: ${formatError(error)}`, "error");
+      }
+    }
+
+    function openGroupModal() {
+      selectedGroupMemberIds.value = [];
+      ui.groupName = "";
+      ui.groupSearch = "";
+      ui.showGroupModal = true;
+    }
+
+    function toggleGroupMember(uid) {
+      if (selectedGroupMemberIds.value.includes(uid)) {
+        selectedGroupMemberIds.value = selectedGroupMemberIds.value.filter((memberId) => memberId !== uid);
+      } else {
+        selectedGroupMemberIds.value = [...selectedGroupMemberIds.value, uid];
+      }
+    }
+
+    async function createGroupRoom() {
+      const name = ui.groupName.trim();
+      if (!name || !selectedGroupMemberIds.value.length) {
+        pushToast("Add a group name and at least one other member.", "warning");
+        return;
+      }
+
+      try {
+        const roomRef = await addDoc(collection(firebaseServices.db, "rooms"), {
+          type: "group",
+          name,
+          createdBy: user.value.uid,
+          dmKey: "",
+          memberIds: sortUniqueIds([user.value.uid, ...selectedGroupMemberIds.value]),
+          updatedAt: serverTimestamp(),
+          createdAt: serverTimestamp(),
+          lastMessage: null,
+        });
+        await writeRoomMessage(roomRef.id, {
+          type: "system",
+          text: `${resolvedProfile.username || resolvedProfile.email} created the group.`,
+        });
+        ui.showGroupModal = false;
+        openRoom(roomRef.id);
+        pushToast("Group chat created.", "success");
+      } catch (error) {
+        pushToast(`Could not create group: ${formatError(error)}`, "error");
+      }
+    }
+
+    function openInviteModal() {
+      ui.inviteSearch = "";
+      ui.showInviteModal = true;
+    }
+
+    async function inviteMember(profile) {
+      if (!activeRoom.value) {
+        return;
+      }
+      try {
+        await updateDoc(doc(firebaseServices.db, "rooms", activeRoom.value.id), {
+          memberIds: arrayUnion(profile.uid),
+          updatedAt: serverTimestamp(),
+        });
+        await writeRoomMessage(activeRoom.value.id, {
+          type: "system",
+          text: `${resolvedProfile.username || resolvedProfile.email} invited ${profileDisplayName(profile, profile.email)}.`,
+        });
+        pushToast(`Invited ${profileDisplayName(profile, profile.email)}.`, "success");
+      } catch (error) {
+        pushToast(`Invite failed: ${formatError(error)}`, "error");
+      }
+    }
+
+    function openRoom(roomId) {
+      activeRoomId.value = roomId;
+      ui.mobileSidebarOpen = false;
+    }
+
+    function buildReplyPayload(message) {
+      if (!message) {
+        return null;
+      }
+      return {
+        id: message.id,
+        senderId: message.senderId,
+        senderName: message.senderName || message.senderEmail || "Member",
+        text: message.text || "",
+        type: message.type,
+        unsent: !!message.unsent,
+      };
+    }
+
+    function startReply(message) {
+      replyingTo.value = buildReplyPayload(message);
+      ui.editingMessageId = "";
+    }
+
+    function clearReply() {
+      replyingTo.value = null;
+    }
+
+    function startEdit(message) {
+      ui.editingMessageId = message.id;
+      ui.composerText = message.text || "";
+      replyingTo.value = null;
+    }
+
+    function cancelEdit() {
+      ui.editingMessageId = "";
+      ui.composerText = "";
+    }
+
+    async function submitComposer() {
+      if (!activeRoom.value) {
+        return;
+      }
+
+      const text = ui.composerText.trim();
+      if (!text) {
+        return;
+      }
+
+      try {
+        if (ui.editingMessageId) {
+          const targetMessage = messages.value.find((message) => message.id === ui.editingMessageId);
+          if (!targetMessage || targetMessage.senderId !== user.value.uid) {
+            pushToast("Only your own text messages can be edited.", "warning");
+            return;
+          }
+
+          await updateDoc(
+            doc(firebaseServices.db, "rooms", activeRoom.value.id, "messages", ui.editingMessageId),
+            {
+              text,
+              editedAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            },
+          );
+
+          if (activeRoom.value.lastMessage?.id === ui.editingMessageId) {
+            await updateDoc(doc(firebaseServices.db, "rooms", activeRoom.value.id), {
+              lastMessage: {
+                ...(activeRoom.value.lastMessage || {}),
+                preview: text,
+              },
+            });
+          }
+          pushToast("Message updated.", "success");
+          cancelEdit();
+          return;
+        }
+
+        if (!canSendActiveRoom.value) {
+          pushToast(activeDmBlockState.value.message, "warning");
+          return;
+        }
+
+        await writeRoomMessage(activeRoom.value.id, {
+          type: "text",
+          text,
+          replyTo: buildReplyPayload(replyingTo.value),
+        });
+        ui.composerText = "";
+        clearReply();
+      } catch (error) {
+        pushToast(`Message send failed: ${formatError(error)}`, "error");
+      }
+    }
+
+    function triggerImageUpload() {
+      imageInputEl.value?.click();
+    }
+
+    async function handleImageSelected(event) {
+      const file = event.target.files?.[0];
+      if (!file || !activeRoom.value) {
+        return;
+      }
+      event.target.value = "";
+
+      if (!canSendActiveRoom.value) {
+        pushToast(activeDmBlockState.value.message, "warning");
+        return;
+      }
+
+      ui.uploadingImage = true;
+      try {
+        const upload = await uploadFile(roomStoragePath(activeRoom.value.id, "images", file.name), file);
+        await writeRoomMessage(activeRoom.value.id, {
+          type: "image",
+          text: ui.composerText.trim(),
+          imageUrl: upload.imageUrl,
+          storagePath: upload.storagePath,
+          fileName: file.name,
+          replyTo: buildReplyPayload(replyingTo.value),
+        });
+        ui.composerText = "";
+        clearReply();
+        pushToast("Image sent.", "success");
+      } catch (error) {
+        pushToast(`Image upload failed: ${formatError(error)}`, "error");
+      } finally {
+        ui.uploadingImage = false;
+      }
+    }
+
+    async function unsendMessage(message) {
+      if (message.senderId !== user.value.uid || !activeRoom.value) {
+        pushToast("Only your own messages can be unsent.", "warning");
+        return;
+      }
+      try {
+        if (message.storagePath) {
+          try {
+            await deleteObject(storageRef(firebaseServices.storage, message.storagePath));
+          } catch (error) {
+            // Storage cleanup is best effort. The message state remains the source of truth.
+          }
+        }
+        await updateDoc(doc(firebaseServices.db, "rooms", activeRoom.value.id, "messages", message.id), {
+          unsent: true,
+          text: "",
+          imageUrl: "",
+          storagePath: "",
+          fileName: "",
+          editedAt: null,
+          updatedAt: serverTimestamp(),
+          reactions: {},
+        });
+        if (activeRoom.value.lastMessage?.id === message.id) {
+          await updateDoc(doc(firebaseServices.db, "rooms", activeRoom.value.id), {
+            lastMessage: {
+              ...(activeRoom.value.lastMessage || {}),
+              preview: "Message unsent",
+            },
+          });
+        }
+        pushToast("Message unsent.", "success");
+      } catch (error) {
+        pushToast(`Unsend failed: ${formatError(error)}`, "error");
+      }
+    }
+
+    async function toggleReaction(message, emoji) {
+      if (!activeRoom.value || message.unsent) {
+        return;
+      }
+
+      const messageRef = doc(firebaseServices.db, "rooms", activeRoom.value.id, "messages", message.id);
+      try {
+        await runTransaction(firebaseServices.db, async (transaction) => {
+          const snapshot = await transaction.get(messageRef);
+          const current = snapshot.data();
+          const reactions = { ...(current.reactions || {}) };
+          const existing = Array.isArray(reactions[emoji]) ? [...reactions[emoji]] : [];
+          const hasCurrentUser = existing.includes(user.value.uid);
+          reactions[emoji] = hasCurrentUser
+            ? existing.filter((uid) => uid !== user.value.uid)
+            : [...existing, user.value.uid];
+          if (!reactions[emoji].length) {
+            delete reactions[emoji];
+          }
+          transaction.update(messageRef, {
+            reactions,
+            updatedAt: serverTimestamp(),
+          });
+        });
+      } catch (error) {
+        pushToast(`Reaction update failed: ${formatError(error)}`, "error");
+      }
+    }
+
+    function isBlockedByMe(uid) {
+      return blockedByMeIds.value.has(uid);
+    }
+
+    function blockRelationshipLabel(uid) {
+      if (blockedByMeIds.value.has(uid)) {
+        return "You blocked this member.";
+      }
+      if (blockedMeIds.value.has(uid)) {
+        return "This member blocked you.";
+      }
+      return "Available for DM and group invites.";
+    }
+
+    async function toggleBlock(targetUid) {
+      if (!user.value || targetUid === user.value.uid) {
+        return;
+      }
+      const blockRef = doc(firebaseServices.db, "blocks", `${user.value.uid}__${targetUid}`);
+      try {
+        if (blockedByMeIds.value.has(targetUid)) {
+          await deleteDoc(blockRef);
+          pushToast("Member unblocked.", "success");
+        } else {
+          await setDoc(blockRef, {
+            blockerId: user.value.uid,
+            blockedId: targetUid,
+            createdAt: serverTimestamp(),
+          });
+          pushToast("Member blocked. DMs are disabled and group messages are hidden both ways.", "warning");
+        }
+      } catch (error) {
+        pushToast(`Block update failed: ${formatError(error)}`, "error");
+      }
+    }
+
+    async function requestNotifications() {
+      if (!("Notification" in window)) {
+        pushToast("This browser does not support notifications.", "warning");
+        return;
+      }
+      const result = await Notification.requestPermission();
+      if (result === "granted") {
+        pushToast("Unread message notifications enabled.", "success");
+      } else {
+        pushToast("Notification permission was not granted.", "warning");
+      }
+    }
+
+    async function runGlobalSearch() {
+      if (!activeRoom.value && !rooms.value.length) {
+        return;
+      }
+      const search = ui.globalSearchTerm.trim().toLowerCase();
+      if (!search) {
+        return;
+      }
+      ui.globalSearchBusy = true;
+      try {
+        const results = [];
+        for (const room of rooms.value) {
+          const snapshot = await getDocs(query(collection(firebaseServices.db, "rooms", room.id, "messages"), orderBy("createdAt", "asc")));
+          snapshot.forEach((entry) => {
+            const message = mapMessage(entry);
+            const haystack = [
+              message.text,
+              message.senderName,
+              message.senderEmail,
+              message.replyTo?.text,
+              message.fileName,
+            ]
+              .filter(Boolean)
+              .join(" ")
+              .toLowerCase();
+            if (!isMessageHiddenForCurrentUser(message, room) && haystack.includes(search)) {
+              results.push({
+                roomId: room.id,
+                roomTitle: roomTitle(room),
+                messageId: message.id,
+                senderName: message.senderName || message.senderEmail || "Member",
+                preview: messagePreview(message),
+                createdAt: message.createdAt,
+              });
+            }
+          });
+        }
+        globalSearchResults.value = results.sort(
+          (left, right) => (toDate(right.createdAt)?.getTime() || 0) - (toDate(left.createdAt)?.getTime() || 0),
+        );
+      } catch (error) {
+        pushToast(`Search failed: ${formatError(error)}`, "error");
+      } finally {
+        ui.globalSearchBusy = false;
+      }
+    }
+
+    function openSearchModal() {
+      ui.showSearchModal = true;
+      ui.globalSearchTerm = "";
+      globalSearchResults.value = [];
+    }
+
+    function jumpToSearchResult(result) {
+      ui.showSearchModal = false;
+      ui.roomSearchTerm = "";
+      activeRoomId.value = result.roomId;
+      ui.pendingFocusMessageId = result.messageId;
+    }
+
+    function markRoomAsSeen(roomId) {
+      if (!user.value) {
+        return;
+      }
+      const room = rooms.value.find((entry) => entry.id === roomId);
+      if (!room?.lastMessage?.id) {
+        return;
+      }
+      seenMessageIds.value = {
+        ...seenMessageIds.value,
+        [roomId]: room.lastMessage.id,
+      };
+      writeJson(`signal-nest-seen-${user.value.uid}`, seenMessageIds.value);
+    }
+
+    function focusOriginalMessage(messageId) {
+      if (ui.roomSearchTerm) {
+        ui.roomSearchTerm = "";
+        nextTick(() => focusOriginalMessage(messageId));
+        return;
+      }
+      const element = messageElementMap.get(messageId);
+      if (!element) {
+        ui.pendingFocusMessageId = messageId;
+        return;
+      }
+      ui.highlightMessageId = messageId;
+      element.scrollIntoView({ behavior: "smooth", block: "center" });
+      window.setTimeout(() => {
+        if (ui.highlightMessageId === messageId) {
+          ui.highlightMessageId = "";
+        }
+      }, 1400);
+    }
+
+    function saveAiSettings() {
+      writeJson("signal-nest-ai-settings", { ...aiSettings });
+      pushToast("AI settings saved in this browser.", "success");
+      ui.showAiModal = false;
+    }
+
+    async function requestAiReply() {
+      if (!activeRoom.value || !ui.composerText.trim()) {
+        return;
+      }
+      if (!canSendActiveRoom.value) {
+        pushToast(activeDmBlockState.value.message, "warning");
+        return;
+      }
+      if (!aiSettings.apiKey.trim()) {
+        ui.showAiModal = true;
+        pushToast("Add an API key first to use the chatbot.", "warning");
+        return;
+      }
+
+      ui.aiBusy = true;
+      try {
+        const prompt = ui.composerText.trim();
+        const responseText = aiSettings.provider === "gemini"
+          ? await askGemini(prompt)
+          : await askOpenAi(prompt);
+
+        await writeRoomMessage(activeRoom.value.id, {
+          type: "bot",
+          text: responseText,
+          replyTo: buildReplyPayload(replyingTo.value),
+        });
+        ui.composerText = "";
+        clearReply();
+        pushToast("AI response sent to the room.", "success");
+      } catch (error) {
+        pushToast(`AI request failed: ${formatError(error)}`, "error");
+      } finally {
+        ui.aiBusy = false;
+      }
+    }
+
+    async function askOpenAi(prompt) {
+      const response = await fetch("https://api.openai.com/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${aiSettings.apiKey.trim()}`,
+        },
+        body: JSON.stringify({
+          model: aiSettings.model.trim() || AI_DEFAULTS.model,
+          messages: [
+            { role: "system", content: aiSettings.systemPrompt.trim() || AI_DEFAULTS.systemPrompt },
+            { role: "user", content: prompt },
+          ],
+        }),
+      });
+
+      if (!response.ok) {
+        throw new Error(await response.text());
+      }
+      const data = await response.json();
+      return data.choices?.[0]?.message?.content?.trim() || "No response returned.";
+    }
+
+    async function askGemini(prompt) {
+      const model = aiSettings.model.trim() || "gemini-1.5-flash";
+      const response = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(aiSettings.apiKey.trim())}`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            systemInstruction: {
+              parts: [{ text: aiSettings.systemPrompt.trim() || AI_DEFAULTS.systemPrompt }],
+            },
+            contents: [
+              {
+                role: "user",
+                parts: [{ text: prompt }],
+              },
+            ],
+          }),
+        },
+      );
+
+      if (!response.ok) {
+        throw new Error(await response.text());
+      }
+      const data = await response.json();
+      return data.candidates?.[0]?.content?.parts?.map((part) => part.text).join("\n").trim() || "No response returned.";
+    }
+
+    function openStickerMode() {
+      if (!activeRoom.value) {
+        return;
+      }
+      stickerDraft.active = true;
+      stickerDraft.strokes = [];
+      stickerDraft.currentStroke = null;
+      nextTick(() => {
+        prepareStickerCanvas();
+      });
+    }
+
+    function closeStickerMode() {
+      Object.assign(stickerDraft, createEmptyStickerDraft());
+      clearStickerCanvas();
+    }
+
+    function clearSticker() {
+      stickerDraft.strokes = [];
+      stickerDraft.currentStroke = null;
+      renderStickerCanvas();
+    }
+
+    function prepareStickerCanvas() {
+      const canvas = stickerCanvasEl.value;
+      if (!canvas) {
+        return;
+      }
+      const width = Math.max(320, Math.min(720, canvas.parentElement?.clientWidth || 720));
+      canvas.width = width;
+      canvas.height = 280;
+      stickerDraft.width = width;
+      stickerDraft.height = 280;
+      renderStickerCanvas();
+    }
+
+    function canvasPoint(event) {
+      const canvas = stickerCanvasEl.value;
+      const rect = canvas.getBoundingClientRect();
+      return {
+        x: event.clientX - rect.left,
+        y: event.clientY - rect.top,
+      };
+    }
+
+    function startStroke(event) {
+      if (!stickerDraft.active) {
+        return;
+      }
+      const point = canvasPoint(event);
+      stickerDraft.currentStroke = {
+        color: stickerDraft.color,
+        size: stickerDraft.size,
+        points: [point],
+      };
+      stickerDraft.drawing = true;
+      renderStickerCanvas();
+    }
+
+    function extendStroke(event) {
+      if (!stickerDraft.active || !stickerDraft.drawing || !stickerDraft.currentStroke) {
+        return;
+      }
+      stickerDraft.currentStroke.points.push(canvasPoint(event));
+      renderStickerCanvas();
+    }
+
+    function endStroke() {
+      if (!stickerDraft.drawing || !stickerDraft.currentStroke) {
+        return;
+      }
+      stickerDraft.strokes.push(stickerDraft.currentStroke);
+      stickerDraft.currentStroke = null;
+      stickerDraft.drawing = false;
+      renderStickerCanvas();
+    }
+
+    function drawStroke(context, stroke) {
+      if (!stroke?.points?.length) {
+        return;
+      }
+
+      context.strokeStyle = stroke.color;
+      context.lineWidth = stroke.size;
+      context.lineCap = "round";
+      context.lineJoin = "round";
+      context.beginPath();
+      context.moveTo(stroke.points[0].x, stroke.points[0].y);
+      stroke.points.slice(1).forEach((point) => context.lineTo(point.x, point.y));
+      if (stroke.points.length === 1) {
+        context.lineTo(stroke.points[0].x + 0.01, stroke.points[0].y + 0.01);
+      }
+      context.stroke();
+    }
+
+    function renderStickerCanvas() {
+      const canvas = stickerCanvasEl.value;
+      if (!canvas) {
+        return;
+      }
+      const context = canvas.getContext("2d");
+      context.clearRect(0, 0, canvas.width, canvas.height);
+      stickerDraft.strokes.forEach((stroke) => drawStroke(context, stroke));
+      if (stickerDraft.currentStroke) {
+        drawStroke(context, stickerDraft.currentStroke);
+      }
+    }
+
+    function clearStickerCanvas() {
+      const canvas = stickerCanvasEl.value;
+      if (!canvas) {
+        return;
+      }
+      const context = canvas.getContext("2d");
+      context.clearRect(0, 0, canvas.width, canvas.height);
+    }
+
+    async function sendSticker() {
+      if (!activeRoom.value || !stickerDraft.strokes.length) {
+        return;
+      }
+      if (!canSendActiveRoom.value) {
+        pushToast(activeDmBlockState.value.message, "warning");
+        return;
+      }
+      ui.stickerBusy = true;
+      try {
+        const canvas = stickerCanvasEl.value;
+        const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+        const file = new File([blob], "custom-sticker.png", { type: "image/png" });
+        const upload = await uploadFile(roomStoragePath(activeRoom.value.id, "stickers", file.name), file);
+        await writeRoomMessage(activeRoom.value.id, {
+          type: "sticker",
+          text: "",
+          imageUrl: upload.imageUrl,
+          storagePath: upload.storagePath,
+          stickerWidth: stickerDraft.width,
+          stickerHeight: stickerDraft.height,
+          replyTo: buildReplyPayload(replyingTo.value),
+        });
+        closeStickerMode();
+        clearReply();
+        pushToast("Sticker sent.", "success");
+      } catch (error) {
+        pushToast(`Sticker send failed: ${formatError(error)}`, "error");
+      } finally {
+        ui.stickerBusy = false;
+      }
+    }
+
+    function handleVisibilityChange() {
+      if (!document.hidden && activeRoom.value) {
+        markRoomAsSeen(activeRoom.value.id);
+      }
+    }
+
+    watch(activeRoomId, (roomId) => {
+      if (!roomId || !user.value) {
+        return;
+      }
+      subscribeMessages(roomId);
+      nextTick(() => {
+        markRoomAsSeen(roomId);
+      });
+    });
+
+    onMounted(() => {
+      if (!configReady.value) {
+        return;
+      }
+
+      stopAuth = onAuthStateChanged(firebaseServices.auth, async (currentUser) => {
+        if (!currentUser) {
+          user.value = null;
+          clearRealtimeSubscriptions();
+          return;
+        }
+
+        user.value = currentUser;
+        seenMessageIds.value = readJson(`signal-nest-seen-${currentUser.uid}`, {});
+        clearRealtimeSubscriptions();
+        await ensureProfile(currentUser);
+        subscribeProfile(currentUser.uid);
+        subscribeProfiles();
+        subscribeRooms();
+        subscribeBlocks();
+      });
+
+      document.addEventListener("visibilitychange", handleVisibilityChange);
+      window.addEventListener("resize", () => {
+        if (stickerDraft.active) {
+          prepareStickerCanvas();
+        }
+      });
+    });
+
+    onUnmounted(() => {
+      if (stopAuth) {
+        stopAuth();
+      }
+      clearRealtimeSubscriptions();
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    });
+
+    return {
+      REACTION_OPTIONS,
+      STICKER_COLORS,
+      BRUSH_SIZES,
+      activeDmBlockState,
+      activePeer,
+      activeRoom,
+      activeRoomId,
+      aiSettings,
+      authError,
+      authForm,
+      authMode,
+      canSendActiveRoom,
+      canSubmitTextMessage,
+      clearReply,
+      clearSticker,
+      closeStickerMode,
+      configReady,
+      createDirectRoom,
+      createGroupRoom,
+      filteredDirectoryProfiles,
+      formatDateTime,
+      globalSearchResults,
+      groupCandidates,
+      handleEmailAuth,
+      handleGoogleAuth,
+      handleImageSelected,
+      handleProfileImageSelected,
+      handleSignOut,
+      hasReacted,
+      imageInputEl,
+      initialsFor,
+      inviteCandidates,
+      inviteMember,
+      isBlockedByMe,
+      jumpToSearchResult,
+      messageListEl,
+      notificationStatusLabel,
+      openGroupModal,
+      openInviteModal,
+      openProfileModal,
+      openRoom,
+      openSearchModal,
+      profileDraft,
+      profileImageInputEl,
+      reactionEntries,
+      replySenderLabel,
+      registerMessageElement,
+      replyPreviewText,
+      requestAiReply,
+      requestNotifications,
+      resolvedProfile,
+      roomAvatar,
+      roomSubtitle,
+      roomTitle,
+      runGlobalSearch,
+      saveAiSettings,
+      saveProfile,
+      selectedGroupMemberIds,
+      selectedGroupProfiles,
+      sendSticker,
+      startEdit,
+      startReply,
+      startStroke,
+      stickerCanvasEl,
+      stickerDraft,
+      stickerRenderWidth,
+      submitComposer,
+      toggleBlock,
+      toggleGroupMember,
+      toggleReaction,
+      toasts,
+      triggerImageUpload,
+      triggerProfileImageUpload,
+      ui,
+      unreadForRoom,
+      unsendMessage,
+      user,
+      visibleMessages,
+      blockRelationshipLabel,
+      focusOriginalMessage,
+      cancelEdit,
+      openStickerMode,
+      extendStroke,
+      endStroke,
+      replyingTo,
+    };
+  },
+}).mount("#app");

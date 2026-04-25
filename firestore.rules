@@ -1,0 +1,87 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isSelf(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    function roomDoc(roomId) {
+      return get(/databases/$(database)/documents/rooms/$(roomId));
+    }
+
+    function isRoomMember(roomId) {
+      return signedIn() && roomDoc(roomId).data.memberIds.hasAny([request.auth.uid]);
+    }
+
+    function roomCreateIsValid() {
+      return request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.memberIds is list
+        && request.resource.data.memberIds.hasAny([request.auth.uid])
+        && request.resource.data.type in ['dm', 'group'];
+    }
+
+    function roomUpdateIsValid() {
+      return request.resource.data.createdBy == resource.data.createdBy
+        && request.resource.data.type == resource.data.type
+        && request.resource.data.memberIds is list
+        && request.resource.data.memberIds.hasAny([request.auth.uid])
+        && request.resource.data.memberIds.hasAll(resource.data.memberIds);
+    }
+
+    function messageCreateIsValid(roomId) {
+      return request.resource.data.roomId == roomId
+        && request.resource.data.senderId == request.auth.uid
+        && request.resource.data.type in ['text', 'image', 'sticker', 'system', 'bot'];
+    }
+
+    function messageReactionUpdateOnly() {
+      return request.resource.data.diff(resource.data).changedKeys().hasOnly(['reactions', 'updatedAt'])
+        && request.resource.data.roomId == resource.data.roomId
+        && request.resource.data.senderId == resource.data.senderId
+        && request.resource.data.type == resource.data.type;
+    }
+
+    function messageOwnerUpdate() {
+      return request.auth.uid == resource.data.senderId
+        && request.resource.data.roomId == resource.data.roomId
+        && request.resource.data.senderId == resource.data.senderId
+        && request.resource.data.type == resource.data.type;
+    }
+
+    match /profiles/{uid} {
+      allow read: if signedIn();
+      allow create: if isSelf(uid) && request.resource.data.uid == request.auth.uid;
+      allow update: if isSelf(uid)
+        && request.resource.data.uid == resource.data.uid;
+      allow delete: if false;
+    }
+
+    match /rooms/{roomId} {
+      allow read: if isRoomMember(roomId);
+      allow create: if signedIn() && roomCreateIsValid();
+      allow update: if isRoomMember(roomId) && roomUpdateIsValid();
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        allow read: if isRoomMember(roomId);
+        allow create: if isRoomMember(roomId) && messageCreateIsValid(roomId);
+        allow update: if isRoomMember(roomId) && (messageOwnerUpdate() || messageReactionUpdateOnly());
+        allow delete: if false;
+      }
+    }
+
+    match /blocks/{blockId} {
+      allow read: if signedIn()
+        && (resource.data.blockerId == request.auth.uid || resource.data.blockedId == request.auth.uid);
+      allow create: if signedIn() && request.resource.data.blockerId == request.auth.uid;
+      allow update: if signedIn()
+        && resource.data.blockerId == request.auth.uid
+        && request.resource.data.blockerId == request.auth.uid;
+      allow delete: if signedIn() && resource.data.blockerId == request.auth.uid;
+    }
+  }
+}
