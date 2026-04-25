@@ -780,7 +780,7 @@ createApp({
               <h3>Edit profile</h3>
               <p class="panel-copy">All required profile fields are editable and saved in Firestore. The picture is stored in Firebase Storage.</p>
             </div>
-            <button type="button" class="ghost-btn" @click="ui.showProfileModal = false">Close</button>
+            <button type="button" class="modal-close-btn" aria-label="Close profile dialog" @click="ui.showProfileModal = false">X</button>
           </div>
           <div class="row">
             <div class="avatar-lg">
@@ -820,7 +820,7 @@ createApp({
               <h3>Create a group chat</h3>
               <p class="panel-copy">Group rooms support full history, real-time updates, invites, reactions, replies, and block-aware rendering.</p>
             </div>
-            <button type="button" class="ghost-btn" @click="ui.showGroupModal = false">Close</button>
+            <button type="button" class="modal-close-btn" aria-label="Close group dialog" @click="ui.showGroupModal = false">X</button>
           </div>
           <div class="field">
             <label>Group name</label>
@@ -864,7 +864,7 @@ createApp({
               <h3>Invite members to {{ roomTitle(activeRoom) }}</h3>
               <p class="panel-copy">Invited members are appended to the room membership list and can immediately load the full room history.</p>
             </div>
-            <button type="button" class="ghost-btn" @click="ui.showInviteModal = false">Close</button>
+            <button type="button" class="modal-close-btn" aria-label="Close invite dialog" @click="ui.showInviteModal = false">X</button>
           </div>
           <div class="field">
             <label>Search members</label>
@@ -893,7 +893,7 @@ createApp({
               <h3>Search all accessible messages</h3>
               <p class="panel-copy">This scans every room the signed-in member belongs to and lets you jump to the matching message.</p>
             </div>
-            <button type="button" class="ghost-btn" @click="ui.showSearchModal = false">Close</button>
+            <button type="button" class="modal-close-btn" aria-label="Close search dialog" @click="ui.showSearchModal = false">X</button>
           </div>
           <div class="row">
             <input v-model.trim="ui.globalSearchTerm" class="search-input" placeholder="Search all messages">
@@ -933,7 +933,7 @@ createApp({
               <h3>Search and send GIFs</h3>
               <p class="panel-copy">This feature satisfies the chatroom GIF requirement with GIPHY, based on the TA update replacing Tenor.</p>
             </div>
-            <button type="button" class="ghost-btn" @click="ui.showGifModal = false">Close</button>
+            <button type="button" class="modal-close-btn" aria-label="Close GIF dialog" @click="ui.showGifModal = false">X</button>
           </div>
           <div class="field">
             <label>GIPHY API key</label>
@@ -978,7 +978,7 @@ createApp({
               <h3>Integration settings</h3>
               <p class="panel-copy">Configure AI and GIPHY keys in one place so those bonus features are discoverable and testable.</p>
             </div>
-            <button type="button" class="ghost-btn" @click="ui.showIntegrationModal = false">Close</button>
+            <button type="button" class="modal-close-btn" aria-label="Close integration dialog" @click="ui.showIntegrationModal = false">X</button>
           </div>
           <div class="field">
             <label>GIPHY API key</label>
