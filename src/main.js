@@ -540,117 +540,150 @@ createApp({
                 {{ activeDmBlockState.message }}
               </div>
 
-              <div class="message-list" ref="messageListEl">
-                <div v-if="!visibleMessages.length" class="empty-state" style="padding: 18px;">
-                  <div class="stack">
-                    <h2>No visible messages yet</h2>
-                    <p class="muted">
-                      Send the first message, or adjust block/search filters if you're expecting content here.
-                    </p>
-                  </div>
-                </div>
-
-                <div
-                  v-for="message in visibleMessages"
-                  :key="message.id"
-                  class="message-row"
-                  :class="{ own: message.senderId === user.uid }"
-                >
-                  <div v-if="message.senderId !== user.uid" class="avatar">
-                    <img v-if="message.senderPhotoURL" :src="message.senderPhotoURL" alt="">
-                    <span v-else>{{ initialsFor(message.senderName || message.senderEmail) }}</span>
+              <div
+                class="message-list"
+                :class="{ 'sticker-drawing': stickerDraft.active }"
+                ref="messageListEl"
+              >
+                <div class="message-scene" ref="messageSceneEl">
+                  <div v-if="!visibleTimelineMessages.length && !visibleStickerMessages.length" class="empty-state" style="padding: 18px;">
+                    <div class="stack">
+                      <h2>No visible messages yet</h2>
+                      <p class="muted">
+                        Send the first message, or adjust block/search filters if you're expecting content here.
+                      </p>
+                    </div>
                   </div>
 
-                  <div class="message-bubble-wrap">
-                    <div v-if="message.senderId !== user.uid" class="message-author">
-                      {{ message.senderName || message.senderEmail || 'Unknown member' }}
+                  <div
+                    v-for="message in visibleTimelineMessages"
+                    :key="message.id"
+                    class="message-row"
+                    :class="{ own: message.senderId === user.uid }"
+                  >
+                    <div v-if="message.senderId !== user.uid" class="avatar">
+                      <img v-if="message.senderPhotoURL" :src="message.senderPhotoURL" alt="">
+                      <span v-else>{{ initialsFor(message.senderName || message.senderEmail) }}</span>
                     </div>
 
-                    <div
-                      class="message-bubble"
-                      :class="{ highlighted: ui.highlightMessageId === message.id, unsent: message.unsent }"
-                      :ref="(element) => registerMessageElement(message.id, element)"
-                    >
-                      <div v-if="message.replyTo" class="reply-preview">
-                        <button type="button" @click="focusOriginalMessage(message.replyTo.id)">
-                          <strong>{{ replySenderLabel(message.replyTo) }}</strong>
-                          <div class="muted">{{ replyPreviewText(message.replyTo) }}</div>
+                    <div class="message-bubble-wrap">
+                      <div v-if="message.senderId !== user.uid" class="message-author">
+                        {{ message.senderName || message.senderEmail || 'Unknown member' }}
+                      </div>
+
+                      <div
+                        class="message-bubble"
+                        :class="{ highlighted: ui.highlightMessageId === message.id, unsent: message.unsent }"
+                        :ref="(element) => registerMessageElement(message.id, element)"
+                      >
+                        <div v-if="message.replyTo" class="reply-preview">
+                          <button type="button" @click="focusOriginalMessage(message.replyTo.id)">
+                            <strong>{{ replySenderLabel(message.replyTo) }}</strong>
+                            <div class="muted">{{ replyPreviewText(message.replyTo) }}</div>
+                          </button>
+                        </div>
+
+                        <p v-if="message.unsent" class="message-text"><em>This message was unsent.</em></p>
+                        <template v-else-if="message.type === 'image' || message.type === 'gif'">
+                          <div class="message-media">
+                            <img :src="message.imageUrl" :alt="message.fileName || message.gifTitle || 'Shared media'">
+                          </div>
+                          <p v-if="message.gifPageUrl" class="tiny-copy" style="margin-top: 10px;">
+                            <a :href="message.gifPageUrl" target="_blank" rel="noreferrer noopener">Powered by GIPHY</a>
+                          </p>
+                          <p v-if="message.text" class="message-text" style="margin-top: 10px;">{{ message.text }}</p>
+                        </template>
+                        <template v-else>
+                          <p class="message-text">{{ message.text }}</p>
+                        </template>
+
+                        <div class="message-meta">
+                          <span>{{ formatDateTime(message.createdAt) }}</span>
+                          <span v-if="message.editedAt && !message.unsent">Edited</span>
+                          <span v-if="message.type === 'system'">System</span>
+                        </div>
+                      </div>
+
+                      <div class="reaction-row" v-if="reactionEntries(message).length">
+                        <button
+                          v-for="entry in reactionEntries(message)"
+                          :key="entry.emoji"
+                          type="button"
+                          class="emoji-chip"
+                          :class="{ active: entry.active }"
+                          @click="toggleReaction(message, entry.emoji)"
+                        >
+                          {{ entry.emoji }} {{ entry.count }}
                         </button>
                       </div>
 
-                      <p v-if="message.unsent" class="message-text"><em>This message was unsent.</em></p>
-                      <template v-else-if="message.type === 'image' || message.type === 'gif'">
-                        <div class="message-media">
-                          <img :src="message.imageUrl" :alt="message.fileName || message.gifTitle || 'Shared media'">
-                        </div>
-                        <p v-if="message.gifPageUrl" class="tiny-copy" style="margin-top: 10px;">
-                          <a :href="message.gifPageUrl" target="_blank" rel="noreferrer noopener">Powered by GIPHY</a>
-                        </p>
-                        <p v-if="message.text" class="message-text" style="margin-top: 10px;">{{ message.text }}</p>
-                      </template>
-                      <template v-else-if="message.type === 'sticker'">
-                        <div class="sticker-media">
-                          <img
-                            :src="message.imageUrl"
-                            :alt="'Sticker from ' + (message.senderName || 'member')"
-                            :style="{ width: stickerRenderWidth(message) + 'px' }"
-                          >
-                        </div>
-                      </template>
-                      <template v-else>
-                        <p class="message-text">{{ message.text }}</p>
-                      </template>
-
-                      <div class="message-meta">
-                        <span>{{ formatDateTime(message.createdAt) }}</span>
-                        <span v-if="message.editedAt && !message.unsent">Edited</span>
-                        <span v-if="message.type === 'system'">System</span>
+                      <div class="message-actions" v-if="!message.unsent && message.type !== 'system'">
+                        <button type="button" class="mini-btn" @click="startReply(message)">Reply</button>
+                        <button
+                          v-if="message.senderId === user.uid && message.type === 'text'"
+                          type="button"
+                          class="mini-btn"
+                          @click="startEdit(message)"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          v-if="message.senderId === user.uid"
+                          type="button"
+                          class="mini-btn"
+                          @click="unsendMessage(message)"
+                        >
+                          Unsend
+                        </button>
+                        <button
+                          v-for="emoji in REACTION_OPTIONS"
+                          :key="emoji + '-' + message.id"
+                          type="button"
+                          class="mini-btn"
+                          :class="{ active: hasReacted(message, emoji) }"
+                          @click="toggleReaction(message, emoji)"
+                        >
+                          {{ emoji }}
+                        </button>
                       </div>
                     </div>
+                  </div>
 
-                    <div class="reaction-row" v-if="reactionEntries(message).length">
+                  <div class="sticker-layer">
+                    <div
+                      v-for="message in visibleStickerMessages"
+                      :key="message.id"
+                      class="room-sticker"
+                      :class="{ selected: ui.selectedStickerId === message.id, own: message.senderId === user.uid }"
+                      :style="roomStickerStyle(message)"
+                      @click.stop="ui.selectedStickerId = ui.selectedStickerId === message.id ? '' : message.id"
+                    >
+                      <img :src="message.imageUrl" alt="">
                       <button
-                        v-for="entry in reactionEntries(message)"
-                        :key="entry.emoji"
+                        v-if="message.senderId === user.uid && ui.selectedStickerId === message.id"
                         type="button"
-                        class="emoji-chip"
-                        :class="{ active: entry.active }"
-                        @click="toggleReaction(message, entry.emoji)"
-                      >
-                        {{ entry.emoji }} {{ entry.count }}
-                      </button>
-                    </div>
-
-                    <div class="message-actions" v-if="!message.unsent && message.type !== 'system'">
-                      <button type="button" class="mini-btn" @click="startReply(message)">Reply</button>
-                      <button
-                        v-if="message.senderId === user.uid && message.type === 'text'"
-                        type="button"
-                        class="mini-btn"
-                        @click="startEdit(message)"
-                      >
-                        Edit
-                      </button>
-                      <button
-                        v-if="message.senderId === user.uid"
-                        type="button"
-                        class="mini-btn"
-                        @click="unsendMessage(message)"
+                        class="room-sticker-unsend"
+                        @click.stop="unsendMessage(message)"
                       >
                         Unsend
                       </button>
-                      <button
-                        v-for="emoji in REACTION_OPTIONS"
-                        :key="emoji + '-' + message.id"
-                        type="button"
-                        class="mini-btn"
-                        :class="{ active: hasReacted(message, emoji) }"
-                        @click="toggleReaction(message, emoji)"
-                      >
-                        {{ emoji }}
-                      </button>
                     </div>
                   </div>
+
+                  <canvas
+                    v-if="stickerDraft.active"
+                    ref="stickerCanvasEl"
+                    class="sticker-canvas sticker-overlay-canvas"
+                    :style="{ width: stickerDraft.width + 'px', height: stickerDraft.height + 'px' }"
+                    @pointerdown="startStroke"
+                    @pointermove="extendStroke"
+                    @pointerup="endStroke"
+                    @pointerleave="endStroke"
+                    @pointercancel="endStroke"
+                    @mousedown="startStroke"
+                    @mousemove="extendStroke"
+                    @mouseup="endStroke"
+                  ></canvas>
                 </div>
               </div>
 
@@ -675,64 +708,36 @@ createApp({
                   </div>
                 </div>
 
-                <div class="composer-card" v-if="stickerDraft.active">
-                  <div class="sticker-studio">
-                    <div class="modal-header">
-                      <div>
-                        <strong>Draw a custom sticker</strong>
-                        <p class="muted">The message composer becomes a canvas while drawing. After sending, the sticker cannot be edited.</p>
-                      </div>
-                      <div class="action-row">
-                        <button type="button" class="ghost-btn" @click="clearSticker">Clear</button>
-                        <button type="button" class="ghost-btn" @click="closeStickerMode">Cancel</button>
-                      </div>
-                    </div>
-
-                    <div class="pill-row">
-                      <span class="canvas-chip">Colors</span>
-                      <button
-                        v-for="color in STICKER_COLORS"
-                        :key="color"
-                        type="button"
-                        class="color-dot"
-                        :class="{ active: stickerDraft.color === color }"
-                        :style="{ backgroundColor: color }"
-                        @click="stickerDraft.color = color"
-                      ></button>
-                    </div>
-
-                    <div class="pill-row">
-                      <span class="canvas-chip">Brush</span>
-                      <button
-                        v-for="size in BRUSH_SIZES"
-                        :key="size"
-                        type="button"
-                        class="brush-dot"
-                        :class="{ active: stickerDraft.size === size }"
-                        @click="stickerDraft.size = size"
-                      >
-                        {{ size }}px
-                      </button>
-                    </div>
-
-                    <div class="sticker-canvas-wrap">
-                      <canvas
-                        ref="stickerCanvasEl"
-                        class="sticker-canvas"
-                        @pointerdown="startStroke"
-                        @pointermove="extendStroke"
-                        @pointerup="endStroke"
-                        @pointerleave="endStroke"
-                        @pointercancel="endStroke"
-                      ></canvas>
-                    </div>
-
-                    <div class="composer-footer">
-                      <p class="muted">Drawing position is preserved by sending the full transparent canvas image to Firebase Storage.</p>
-                      <button type="button" class="btn" :disabled="ui.stickerBusy || !stickerDraft.strokes.length" @click="sendSticker">
-                        {{ ui.stickerBusy ? 'Sending sticker...' : 'Send sticker' }}
-                      </button>
-                    </div>
+                <div class="composer-card sticker-controls" v-if="stickerDraft.active">
+                  <div class="action-row">
+                    <button type="button" class="ghost-btn" @click="clearSticker">Clear</button>
+                    <button type="button" class="ghost-btn" @click="closeStickerMode">Cancel</button>
+                  </div>
+                  <div class="action-row sticker-controls-row">
+                    <button
+                      v-for="size in BRUSH_SIZES"
+                      :key="size"
+                      type="button"
+                      class="brush-dot"
+                      :class="{ active: stickerDraft.size === size }"
+                      @click="stickerDraft.size = size"
+                    >
+                      {{ size }}px
+                    </button>
+                  </div>
+                  <div class="action-row sticker-controls-row">
+                    <button
+                      v-for="color in STICKER_COLORS"
+                      :key="color"
+                      type="button"
+                      class="color-dot"
+                      :class="{ active: stickerDraft.color === color }"
+                      :style="{ backgroundColor: color }"
+                      @click="stickerDraft.color = color"
+                    ></button>
+                    <button type="button" class="btn" :disabled="ui.stickerBusy || !stickerDraft.strokes.length" @click="sendSticker">
+                      {{ ui.stickerBusy ? 'Sending...' : 'Send' }}
+                    </button>
                   </div>
                 </div>
 
@@ -1120,11 +1125,13 @@ createApp({
       uploadingImage: false,
       highlightMessageId: "",
       pendingFocusMessageId: "",
+      selectedStickerId: "",
     });
     const imageInputEl = ref(null);
     const profileImageInputEl = ref(null);
     const composerInputEl = ref(null);
     const stickerCanvasEl = ref(null);
+    const messageSceneEl = ref(null);
     const messageListEl = ref(null);
     const profileImageFile = ref(null);
     const seenMessageIds = ref({});
@@ -1275,6 +1282,9 @@ createApp({
         });
     });
 
+    const visibleTimelineMessages = computed(() => visibleMessages.value.filter((message) => message.type !== "sticker"));
+    const visibleStickerMessages = computed(() => visibleMessages.value.filter((message) => message.type === "sticker" && !message.unsent));
+
     function pushToast(message, tone = "info") {
       const toast = makeToast(message, tone);
       toasts.value = [...toasts.value, toast];
@@ -1402,8 +1412,13 @@ createApp({
       return replyTo.senderName || "Original message";
     }
 
-    function stickerRenderWidth(message) {
-      return Math.min(message.stickerWidth || 360, 420);
+    function roomStickerStyle(message) {
+      return {
+        left: `${message.stickerLeft || 0}px`,
+        top: `${message.stickerTop || 0}px`,
+        width: `${message.stickerWidth || 1}px`,
+        height: `${message.stickerHeight || 1}px`,
+      };
     }
 
     function reactionEntries(message) {
@@ -2408,6 +2423,7 @@ createApp({
       stickerDraft.active = true;
       stickerDraft.strokes = [];
       stickerDraft.currentStroke = null;
+      ui.selectedStickerId = "";
       nextTick(() => {
         prepareStickerCanvas();
       });
@@ -2416,6 +2432,7 @@ createApp({
     function closeStickerMode() {
       Object.assign(stickerDraft, createEmptyStickerDraft());
       clearStickerCanvas();
+      ui.selectedStickerId = "";
     }
 
     function clearSticker() {
@@ -2426,14 +2443,17 @@ createApp({
 
     function prepareStickerCanvas() {
       const canvas = stickerCanvasEl.value;
-      if (!canvas) {
+      const scene = messageSceneEl.value;
+      const list = messageListEl.value;
+      if (!canvas || !scene || !list) {
         return;
       }
-      const width = Math.max(320, Math.min(720, canvas.parentElement?.clientWidth || 720));
+      const width = Math.max(320, scene.clientWidth || 320);
+      const height = Math.max(list.clientHeight || 0, scene.scrollHeight || 0, 320);
       canvas.width = width;
-      canvas.height = 280;
+      canvas.height = height;
       stickerDraft.width = width;
-      stickerDraft.height = 280;
+      stickerDraft.height = height;
       renderStickerCanvas();
     }
 
@@ -2450,6 +2470,8 @@ createApp({
       if (!stickerDraft.active) {
         return;
       }
+      event.preventDefault();
+      event.target.setPointerCapture?.(event.pointerId);
       const point = canvasPoint(event);
       stickerDraft.currentStroke = {
         color: stickerDraft.color,
@@ -2464,6 +2486,7 @@ createApp({
       if (!stickerDraft.active || !stickerDraft.drawing || !stickerDraft.currentStroke) {
         return;
       }
+      event.preventDefault();
       stickerDraft.currentStroke.points.push(canvasPoint(event));
       renderStickerCanvas();
     }
@@ -2518,6 +2541,46 @@ createApp({
       context.clearRect(0, 0, canvas.width, canvas.height);
     }
 
+    function stickerBounds() {
+      const strokes = stickerDraft.strokes;
+      if (!strokes.length) {
+        return null;
+      }
+
+      let minX = Number.POSITIVE_INFINITY;
+      let minY = Number.POSITIVE_INFINITY;
+      let maxX = Number.NEGATIVE_INFINITY;
+      let maxY = Number.NEGATIVE_INFINITY;
+      let maxSize = 0;
+
+      strokes.forEach((stroke) => {
+        maxSize = Math.max(maxSize, stroke.size || 0);
+        stroke.points.forEach((point) => {
+          minX = Math.min(minX, point.x);
+          minY = Math.min(minY, point.y);
+          maxX = Math.max(maxX, point.x);
+          maxY = Math.max(maxY, point.y);
+        });
+      });
+
+      if (!Number.isFinite(minX) || !Number.isFinite(minY) || !Number.isFinite(maxX) || !Number.isFinite(maxY)) {
+        return null;
+      }
+
+      const padding = Math.max(8, Math.ceil(maxSize / 2) + 4);
+      const left = Math.max(0, Math.floor(minX - padding));
+      const top = Math.max(0, Math.floor(minY - padding));
+      const right = Math.min(stickerDraft.width, Math.ceil(maxX + padding));
+      const bottom = Math.min(stickerDraft.height, Math.ceil(maxY + padding));
+
+      return {
+        left,
+        top,
+        width: Math.max(1, right - left),
+        height: Math.max(1, bottom - top),
+      };
+    }
+
     async function sendSticker() {
       if (!activeRoom.value || !stickerDraft.strokes.length) {
         return;
@@ -2529,7 +2592,26 @@ createApp({
       ui.stickerBusy = true;
       try {
         const canvas = stickerCanvasEl.value;
-        const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+        const bounds = stickerBounds();
+        if (!canvas || !bounds) {
+          throw new Error("Sticker canvas unavailable.");
+        }
+        const exportCanvas = document.createElement("canvas");
+        exportCanvas.width = bounds.width;
+        exportCanvas.height = bounds.height;
+        const exportContext = exportCanvas.getContext("2d");
+        exportContext.drawImage(
+          canvas,
+          bounds.left,
+          bounds.top,
+          bounds.width,
+          bounds.height,
+          0,
+          0,
+          bounds.width,
+          bounds.height,
+        );
+        const blob = await new Promise((resolve) => exportCanvas.toBlob(resolve, "image/png"));
         const file = new File([blob], "custom-sticker.png", { type: "image/png" });
         const upload = await uploadFile(roomStoragePath(activeRoom.value.id, "stickers", file.name), file);
         await writeRoomMessage(activeRoom.value.id, {
@@ -2537,8 +2619,10 @@ createApp({
           text: "",
           imageUrl: upload.imageUrl,
           storagePath: upload.storagePath,
-          stickerWidth: stickerDraft.width,
-          stickerHeight: stickerDraft.height,
+          stickerLeft: bounds.left,
+          stickerTop: bounds.top,
+          stickerWidth: bounds.width,
+          stickerHeight: bounds.height,
           replyTo: buildReplyPayload(replyingTo.value),
         });
         closeStickerMode();
@@ -2671,6 +2755,7 @@ createApp({
       jumpToSearchResult,
       loadGifs,
       messageListEl,
+      messageSceneEl,
       notificationStatusLabel,
       openGifModal,
       openGroupModal,
@@ -2683,6 +2768,7 @@ createApp({
       profileDraft,
       profileImageInputEl,
       reactionEntries,
+      roomStickerStyle,
       replySenderLabel,
       registerMessageElement,
       replyPreviewText,
@@ -2707,7 +2793,6 @@ createApp({
       startStroke,
       stickerCanvasEl,
       stickerDraft,
-      stickerRenderWidth,
       submitComposer,
       toggleBlock,
       toggleGroupMember,
@@ -2720,6 +2805,8 @@ createApp({
       unsendMessage,
       user,
       visibleMessages,
+      visibleStickerMessages,
+      visibleTimelineMessages,
       blockRelationshipLabel,
       focusOriginalMessage,
       cancelEdit,

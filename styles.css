@@ -705,6 +705,23 @@ img {
   gap: 14px;
   overflow-y: auto;
   background: #faf6ef;
+  position: relative;
+}
+
+.message-scene {
+  position: relative;
+  min-height: 100%;
+}
+
+.message-list.sticker-drawing {
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: crosshair;
+}
+
+.message-list.sticker-drawing .message-row,
+.message-list.sticker-drawing .sticker-layer {
+  pointer-events: none;
 }
 
 .message-row {
@@ -779,12 +796,6 @@ img {
   object-fit: contain;
 }
 
-.sticker-media img {
-  max-height: 320px;
-  object-fit: contain;
-  background: #f3ede2;
-}
-
 .reply-preview,
 .reply-draft {
   border-left: 4px solid var(--accent);
@@ -854,6 +865,14 @@ img {
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+.sticker-controls {
+  gap: 10px;
+}
+
+.sticker-controls-row {
+  justify-content: space-between;
 }
 
 .composer-inline {
@@ -955,6 +974,53 @@ img {
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+.sticker-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 3;
+}
+
+.room-sticker {
+  position: absolute;
+  pointer-events: auto;
+  user-select: none;
+}
+
+.room-sticker img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.room-sticker.selected img {
+  outline: 2px solid rgba(11, 122, 117, 0.55);
+  border-radius: 12px;
+}
+
+.room-sticker-unsend {
+  position: absolute;
+  right: 0;
+  bottom: -42px;
+  border: none;
+  border-radius: 999px;
+  padding: 8px 12px;
+  background: rgba(36, 24, 10, 0.86);
+  color: #fff;
+}
+
+.sticker-overlay-canvas {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 4;
+  background: transparent;
+  touch-action: none;
+  cursor: crosshair;
+  pointer-events: auto;
 }
 
 .sticker-canvas-wrap {
