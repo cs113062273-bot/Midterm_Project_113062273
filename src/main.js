@@ -384,18 +384,18 @@ createApp({
 
       <main v-else class="workspace">
         <aside class="sidebar" :class="{ open: ui.mobileSidebarOpen }">
-          <section class="sidebar-section stack">
-            <div class="user-row" style="padding: 0; background: transparent; border: none;">
+          <section class="sidebar-section stack profile-summary">
+            <div class="profile-summary-card">
               <div class="avatar-lg">
                 <img v-if="resolvedProfile.photoURL" :src="resolvedProfile.photoURL" alt="">
                 <span v-else>{{ initialsFor(resolvedProfile.username || resolvedProfile.email) }}</span>
               </div>
-              <div>
+              <div class="profile-summary-copy">
                 <strong>{{ resolvedProfile.username || 'Complete your profile' }}</strong>
                 <p class="room-meta">{{ resolvedProfile.email }}</p>
                 <p class="tiny-copy">{{ resolvedProfile.phone || 'No phone saved yet' }}</p>
               </div>
-              <div class="action-row">
+              <div class="action-row profile-summary-actions">
                 <button type="button" class="ghost-btn" @click="openProfileModal">Edit profile</button>
                 <button type="button" class="danger-btn" @click="handleSignOut">Sign out</button>
               </div>

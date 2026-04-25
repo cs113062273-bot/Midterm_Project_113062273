@@ -30,12 +30,14 @@
 
 html,
 body {
+  height: 100%;
   min-height: 100%;
 }
 
 body {
   margin: 0;
   font-family: "IBM Plex Sans", sans-serif;
+  overflow: hidden;
   color: var(--text);
   background:
     radial-gradient(circle at top left, rgba(11, 122, 117, 0.18), transparent 36%),
@@ -64,8 +66,11 @@ img {
 }
 
 .app-shell {
-  min-height: 100vh;
+  height: 100vh;
   padding: 20px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
 }
 
 .topbar {
@@ -187,6 +192,9 @@ img {
   display: grid;
   grid-template-columns: 1.1fr 0.9fr;
   gap: 24px;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .hero-card,
@@ -257,7 +265,9 @@ img {
   display: grid;
   grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
   gap: 18px;
-  min-height: calc(100vh - 120px);
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .sidebar {
@@ -265,6 +275,39 @@ img {
   display: flex;
   flex-direction: column;
   gap: 18px;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.profile-summary {
+  flex: 0 0 auto;
+}
+
+.profile-summary-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.profile-summary-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.profile-summary-copy strong,
+.profile-summary-copy .room-meta,
+.profile-summary-copy .tiny-copy {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.profile-summary-actions {
+  grid-column: 1 / -1;
+  justify-content: flex-start;
 }
 
 .chat-panel {
@@ -311,6 +354,7 @@ img {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  min-width: 0;
 }
 
 .field {
@@ -455,6 +499,13 @@ img {
     transform 160ms ease;
 }
 
+.user-row > div,
+.room-row > div,
+.result-row > div,
+.member-row > div {
+  min-width: 0;
+}
+
 .room-row:hover,
 .user-row:hover,
 .result-row:hover,
@@ -478,6 +529,16 @@ img {
   background: linear-gradient(135deg, #0b7a75, #d17f32);
   color: #fff;
   font-weight: 700;
+}
+
+.user-row strong,
+.room-row strong,
+.result-row strong,
+.member-row strong,
+.tiny-copy,
+.room-meta {
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .avatar {
@@ -884,11 +945,15 @@ img {
     grid-template-columns: 1fr;
   }
 
+  .app-shell {
+    padding: 14px;
+  }
+
   .sidebar {
     position: fixed;
-    top: 0;
+    top: 14px;
     left: 0;
-    bottom: 0;
+    bottom: 14px;
     width: min(92vw, 360px);
     z-index: 65;
     transform: translateX(-104%);
@@ -906,13 +971,20 @@ img {
 }
 
 @media (max-width: 720px) {
-  .app-shell {
-    padding: 14px;
-  }
-
   .topbar {
     align-items: flex-start;
     flex-direction: column;
+  }
+
+  .auth-layout {
+    overflow-y: auto;
+    padding-right: 4px;
+  }
+
+  .hero-card,
+  .auth-card {
+    min-height: 0;
+    overflow-y: auto;
   }
 
   .chat-header,
@@ -942,6 +1014,10 @@ img {
   }
 
   .hero-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .profile-summary-card {
     grid-template-columns: 1fr;
   }
 }
