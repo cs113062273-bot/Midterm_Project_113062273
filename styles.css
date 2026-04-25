@@ -21,7 +21,7 @@
   --radius-xl: 28px;
   --radius-lg: 20px;
   --radius-md: 14px;
-  --sidebar-width: clamp(320px, 28vw, 380px);
+  --sidebar-width: clamp(360px, 32vw, 460px);
 }
 
 * {
@@ -549,6 +549,46 @@ img {
 .sidebar .user-row .action-row,
 .sidebar .room-row .action-row {
   justify-content: flex-start;
+}
+
+.room-row-compact {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+}
+
+.room-avatar {
+  width: 28px;
+  height: 28px;
+  font-size: 0.95rem;
+}
+
+.room-row-content {
+  min-width: 0;
+  flex: 1 1 auto;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  text-align: left;
+}
+
+.room-row-title {
+  flex: 0 0 auto;
+}
+
+.room-row-preview {
+  margin: 0;
+  min-width: 0;
+  flex: 1 1 auto;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.room-row-time {
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 
 .user-row>div,
@@ -1104,7 +1144,7 @@ img {
 
 @media (max-width: 1380px) {
   :root {
-    --sidebar-width: clamp(340px, 32vw, 420px);
+    --sidebar-width: clamp(380px, 36vw, 500px);
   }
 
   .sidebar-list-section .sidebar-scroll {

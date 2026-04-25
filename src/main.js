@@ -401,7 +401,6 @@ createApp({
             <div class="list-header">
               <div>
                 <div class="panel-title">Your chatrooms</div>
-                <p class="panel-copy">Private and group rooms update in real time.</p>
               </div>
             </div>
             <div class="sidebar-scroll">
@@ -409,28 +408,23 @@ createApp({
                 v-for="room in sortedRooms"
                 :key="room.id"
                 type="button"
-                class="room-row"
+                class="room-row room-row-compact"
                 :class="{ active: activeRoomId === room.id }"
                 @click="openRoom(room.id)"
               >
-                <div class="avatar">
+                <div class="avatar room-avatar">
                   <img v-if="roomAvatar(room)" :src="roomAvatar(room)" alt="">
                   <span v-else>{{ initialsFor(roomTitle(room)) }}</span>
                 </div>
-                <div style="min-width: 0; text-align: left;">
-                  <div class="row" style="justify-content: space-between;">
-                    <strong>{{ roomTitle(room) }}</strong>
-                    <span class="tiny-copy">{{ formatDateTime(room.updatedAt) }}</span>
-                  </div>
-                  <p class="room-meta">{{ roomSubtitle(room) }}</p>
-                  <p class="tiny-copy" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+                <div class="room-row-content">
+                  <strong class="room-row-title">{{ roomTitle(room) }}</strong>
+                  <p
+                    class="tiny-copy room-row-preview"
+                  >
                     {{ room.lastMessage?.senderName ? room.lastMessage.senderName + ': ' : '' }}{{ room.lastMessage?.preview || 'No messages yet' }}
                   </p>
                 </div>
-                <div class="action-row">
-                  <span v-if="unreadForRoom(room) > 0" class="room-badge">{{ unreadForRoom(room) }} unread</span>
-                  <span class="room-badge">{{ room.type === 'dm' ? 'DM' : room.memberIds.length + ' members' }}</span>
-                </div>
+                <span class="tiny-copy room-row-time">{{ formatTimeOnly(room.updatedAt || room.lastMessage?.createdAt) }}</span>
               </button>
               <div v-if="!sortedRooms.length" class="callout warning">
                 No chatrooms yet. Start a DM from the member directory or create a group.
@@ -1035,6 +1029,16 @@ createApp({
               </div>
             </div>
           </div>
+          <div class="action-row">
+            <button
+              v-if="canDeleteRoom(activeRoom)"
+              type="button"
+              class="danger-btn"
+              @click="deleteCurrentRoom"
+            >
+              Delete chatroom
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -1312,6 +1316,18 @@ createApp({
 
       const peerId = room.memberIds.find((id) => id !== user.value?.uid);
       return profileMap.value.get(peerId)?.photoURL || "";
+    }
+
+    function formatTimeOnly(input) {
+      const date = toDate(input);
+      if (!date) {
+        return "";
+      }
+      return date.toLocaleTimeString("zh-TW", {
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+      });
     }
 
     function roomCreatorLabel(room) {
@@ -1910,6 +1926,33 @@ createApp({
     function openRoom(roomId) {
       activeRoomId.value = roomId;
       ui.mobileSidebarOpen = false;
+    }
+
+    function canDeleteRoom(room) {
+      return !!user.value && !!room && room.createdBy === user.value.uid;
+    }
+
+    async function deleteCurrentRoom() {
+      if (!activeRoom.value || !canDeleteRoom(activeRoom.value)) {
+        pushToast("Only the room creator can delete this chatroom.", "warning");
+        return;
+      }
+
+      try {
+        const roomId = activeRoom.value.id;
+        const messagesSnapshot = await getDocs(collection(firebaseServices.db, "rooms", roomId, "messages"));
+        for (const messageDoc of messagesSnapshot.docs) {
+          await deleteDoc(messageDoc.ref);
+        }
+        await deleteDoc(doc(firebaseServices.db, "rooms", roomId));
+        ui.showRoomInfoModal = false;
+        ui.showRoomSearch = false;
+        activeRoomId.value = "";
+        messages.value = [];
+        pushToast("Chatroom deleted.", "success");
+      } catch (error) {
+        pushToast(`Could not delete chatroom: ${formatError(error)}`, "error");
+      }
     }
 
     function buildReplyPayload(message) {
@@ -2602,6 +2645,8 @@ createApp({
       openProfileModal,
       openRoom,
       openSearchModal,
+      canDeleteRoom,
+      deleteCurrentRoom,
       profileDraft,
       profileImageInputEl,
       reactionEntries,
@@ -2616,6 +2661,7 @@ createApp({
       roomMemberProfiles,
       roomSubtitle,
       roomTitle,
+      formatTimeOnly,
       sortedRooms,
       runGlobalSearch,
       saveGiphySettings,

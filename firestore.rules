@@ -23,6 +23,10 @@ service cloud.firestore {
       return roomContainsCurrentUser(roomDoc(roomId).data);
     }
 
+    function isRoomCreator(roomId) {
+      return signedIn() && roomDoc(roomId).data.createdBy == request.auth.uid;
+    }
+
     function roomCreateIsValid() {
       return request.resource.data.createdBy == request.auth.uid
         && request.resource.data.memberIds is list
@@ -71,13 +75,13 @@ service cloud.firestore {
       allow get: if roomContainsCurrentUser(resource.data);
       allow create: if signedIn() && roomCreateIsValid();
       allow update: if roomContainsCurrentUser(resource.data) && roomUpdateIsValid();
-      allow delete: if false;
+      allow delete: if signedIn() && resource.data.createdBy == request.auth.uid;
 
       match /messages/{messageId} {
         allow read: if isRoomMember(roomId);
         allow create: if isRoomMember(roomId) && messageCreateIsValid(roomId);
         allow update: if isRoomMember(roomId) && (messageOwnerUpdate() || messageReactionUpdateOnly());
-        allow delete: if false;
+        allow delete: if isRoomCreator(roomId);
       }
     }
 
