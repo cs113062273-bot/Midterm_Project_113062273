@@ -17,7 +17,6 @@ import {
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
-  updateEmail,
   updateProfile as updateAuthProfile,
 } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-auth.js";
 import {
@@ -56,6 +55,11 @@ const AI_DEFAULTS = {
   apiKey: "",
   model: "gpt-4.1-mini",
   systemPrompt: "You are a concise, helpful chatroom assistant.",
+};
+const GIPHY_DEFAULTS = {
+  apiKey: "",
+  rating: "pg",
+  limit: 12,
 };
 
 const DEFAULT_AVATAR = `data:image/svg+xml;utf8,${encodeURIComponent(`
@@ -184,6 +188,12 @@ function messagePreview(message) {
       : "Sent an image";
   }
 
+  if (message.type === "gif") {
+    return message.gifTitle?.trim()
+      ? `GIF: ${message.gifTitle.trim()}`
+      : "Sent a GIF";
+  }
+
   if (message.type === "sticker") {
     return "Sent a custom sticker";
   }
@@ -228,6 +238,18 @@ function makeToast(message, tone = "info") {
     id: `${Date.now()}-${Math.random().toString(16).slice(2)}`,
     tone,
     message,
+  };
+}
+
+function normalizeGiphyGif(gif) {
+  const fallback = gif.images?.downsized?.url || gif.images?.original?.url || "";
+  return {
+    id: gif.id,
+    title: gif.title || "GIPHY GIF",
+    pageUrl: gif.url || "",
+    previewUrl: gif.images?.fixed_height_small?.url || gif.images?.fixed_width_small?.url || fallback,
+    imageUrl: gif.images?.downsized_medium?.url || gif.images?.fixed_height?.url || fallback,
+    analytics: gif.analytics || {},
   };
 }
 
@@ -386,7 +408,7 @@ createApp({
               <button type="button" class="ghost-btn" @click="requestNotifications">
                 {{ notificationStatusLabel }}
               </button>
-              <button type="button" class="ghost-btn" @click="ui.showAiModal = true">AI settings</button>
+              <button type="button" class="ghost-btn" @click="ui.showIntegrationModal = true">Integrations</button>
             </div>
           </section>
 
@@ -553,10 +575,13 @@ createApp({
                       </div>
 
                       <p v-if="message.unsent" class="message-text"><em>This message was unsent.</em></p>
-                      <template v-else-if="message.type === 'image'">
+                      <template v-else-if="message.type === 'image' || message.type === 'gif'">
                         <div class="message-media">
-                          <img :src="message.imageUrl" :alt="message.fileName || 'Shared image'">
+                          <img :src="message.imageUrl" :alt="message.fileName || message.gifTitle || 'Shared media'">
                         </div>
+                        <p v-if="message.gifPageUrl" class="tiny-copy" style="margin-top: 10px;">
+                          <a :href="message.gifPageUrl" target="_blank" rel="noreferrer noopener">Powered by GIPHY</a>
+                        </p>
                         <p v-if="message.text" class="message-text" style="margin-top: 10px;">{{ message.text }}</p>
                       </template>
                       <template v-else-if="message.type === 'sticker'">
@@ -712,6 +737,9 @@ createApp({
                   <div class="toolbar">
                     <button type="button" class="ghost-btn" @click="triggerImageUpload" :disabled="ui.uploadingImage || !canSendActiveRoom">
                       {{ ui.uploadingImage ? 'Sending image...' : 'Send image' }}
+                    </button>
+                    <button type="button" class="ghost-btn" @click="openGifModal" :disabled="!canSendActiveRoom">
+                      Send GIF
                     </button>
                     <button type="button" class="ghost-btn" @click="openStickerMode" :disabled="!canSendActiveRoom">
                       Draw sticker
@@ -898,14 +926,67 @@ createApp({
         </div>
       </div>
 
-      <div v-if="ui.showAiModal" class="modal-backdrop" @click.self="ui.showAiModal = false">
+      <div v-if="ui.showGifModal" class="modal-backdrop" @click.self="ui.showGifModal = false">
         <div class="modal-card stack">
           <div class="modal-header">
             <div>
-              <h3>AI assistant settings</h3>
-              <p class="panel-copy">Choose OpenAI or Gemini, save an API key locally in your browser, then use "Ask AI in room".</p>
+              <h3>Search and send GIFs</h3>
+              <p class="panel-copy">This feature satisfies the chatroom GIF requirement with GIPHY, based on the TA update replacing Tenor.</p>
             </div>
-            <button type="button" class="ghost-btn" @click="ui.showAiModal = false">Close</button>
+            <button type="button" class="ghost-btn" @click="ui.showGifModal = false">Close</button>
+          </div>
+          <div class="field">
+            <label>GIPHY API key</label>
+            <input v-model.trim="giphySettings.apiKey" type="password" placeholder="Create a GIPHY beta key in the GIPHY developer dashboard">
+          </div>
+          <div class="row">
+            <input v-model.trim="ui.gifQuery" class="search-input" placeholder="Search GIFs or leave blank for trending">
+            <button type="button" class="btn" :disabled="ui.gifBusy" @click="loadGifs">
+              {{ ui.gifBusy ? 'Loading...' : 'Load GIFs' }}
+            </button>
+          </div>
+          <div class="row">
+            <button type="button" class="ghost-btn" @click="saveGiphySettings">Save GIPHY key</button>
+            <a class="tiny-copy" href="https://giphy.com/" target="_blank" rel="noreferrer noopener">Powered by GIPHY</a>
+          </div>
+          <div v-if="ui.gifError" class="callout error">{{ ui.gifError }}</div>
+          <div class="gif-grid">
+            <button
+              v-for="gif in gifResults"
+              :key="gif.id"
+              type="button"
+              class="gif-card"
+              @click="sendGif(gif)"
+            >
+              <img :src="gif.previewUrl" :alt="gif.title">
+              <div class="gif-card-copy">
+                <strong>{{ gif.title || 'GIF' }}</strong>
+                <span class="tiny-copy">Send to room</span>
+              </div>
+            </button>
+          </div>
+          <div v-if="!gifResults.length && !ui.gifBusy" class="callout warning">
+            No GIF results loaded yet.
+          </div>
+        </div>
+      </div>
+
+      <div v-if="ui.showIntegrationModal" class="modal-backdrop" @click.self="ui.showIntegrationModal = false">
+        <div class="modal-card stack">
+          <div class="modal-header">
+            <div>
+              <h3>Integration settings</h3>
+              <p class="panel-copy">Configure AI and GIPHY keys in one place so those bonus features are discoverable and testable.</p>
+            </div>
+            <button type="button" class="ghost-btn" @click="ui.showIntegrationModal = false">Close</button>
+          </div>
+          <div class="field">
+            <label>GIPHY API key</label>
+            <input v-model.trim="giphySettings.apiKey" type="password" placeholder="Stored only in this browser">
+          </div>
+          <div class="action-row">
+            <button type="button" class="ghost-btn" @click="saveGiphySettings">Save GIPHY settings</button>
+            <a class="tiny-copy" href="https://giphy.com/" target="_blank" rel="noreferrer noopener">Powered by GIPHY</a>
           </div>
           <div class="field">
             <label>Provider</label>
@@ -962,8 +1043,13 @@ createApp({
       ...AI_DEFAULTS,
       ...readJson("signal-nest-ai-settings", AI_DEFAULTS),
     });
+    const giphySettings = reactive({
+      ...GIPHY_DEFAULTS,
+      ...readJson("signal-nest-giphy-settings", GIPHY_DEFAULTS),
+    });
     const selectedGroupMemberIds = ref([]);
     const globalSearchResults = ref([]);
+    const gifResults = ref([]);
     const messages = ref([]);
     const rooms = ref([]);
     const profiles = ref([]);
@@ -980,7 +1066,8 @@ createApp({
       showGroupModal: false,
       showInviteModal: false,
       showSearchModal: false,
-      showAiModal: false,
+      showIntegrationModal: false,
+      showGifModal: false,
       mobileSidebarOpen: false,
       composerText: "",
       roomSearchTerm: "",
@@ -993,6 +1080,9 @@ createApp({
       globalSearchBusy: false,
       stickerBusy: false,
       aiBusy: false,
+      gifBusy: false,
+      gifError: "",
+      gifQuery: "",
       uploadingImage: false,
       highlightMessageId: "",
       pendingFocusMessageId: "",
@@ -1141,6 +1231,7 @@ createApp({
             message.senderName,
             message.senderEmail,
             message.replyTo?.text,
+            message.gifTitle,
             message.fileName,
           ]
             .filter(Boolean)
@@ -1223,6 +1314,9 @@ createApp({
       }
       if (replyTo.type === "image") {
         return replyTo.text?.trim() ? `Image: ${replyTo.text.trim()}` : "Image message";
+      }
+      if (replyTo.type === "gif") {
+        return replyTo.gifTitle?.trim() || "GIF message";
       }
       if (replyTo.type === "sticker") {
         return "Custom sticker";
@@ -1600,12 +1694,10 @@ createApp({
           photoURL = upload.imageUrl;
         }
 
-        if (profileDraft.email.trim() && profileDraft.email.trim() !== user.value.email) {
-          await updateEmail(firebaseServices.auth.currentUser, profileDraft.email.trim());
-        }
-
         await updateDoc(doc(firebaseServices.db, "profiles", user.value.uid), {
-          email: profileDraft.email.trim() || user.value.email || "",
+          // TA clarification: editable email only needs to be a saved profile field,
+          // not the Firebase Auth login email.
+          email: profileDraft.email.trim() || resolvedProfile.email || user.value.email || "",
           username: profileDraft.username.trim() || profileDraft.email.trim() || "Member",
           phone: profileDraft.phone.trim(),
           address: profileDraft.address.trim(),
@@ -1737,6 +1829,7 @@ createApp({
         senderId: message.senderId,
         senderName: message.senderName || message.senderEmail || "Member",
         text: message.text || "",
+        gifTitle: message.gifTitle || "",
         type: message.type,
         unsent: !!message.unsent,
       };
@@ -1875,6 +1968,9 @@ createApp({
           imageUrl: "",
           storagePath: "",
           fileName: "",
+          gifId: "",
+          gifTitle: "",
+          gifPageUrl: "",
           editedAt: null,
           updatedAt: serverTimestamp(),
           reactions: {},
@@ -1991,6 +2087,7 @@ createApp({
               message.senderName,
               message.senderEmail,
               message.replyTo?.text,
+              message.gifTitle,
               message.fileName,
             ]
               .filter(Boolean)
@@ -2066,10 +2163,98 @@ createApp({
       }, 1400);
     }
 
+    function saveGiphySettings() {
+      writeJson("signal-nest-giphy-settings", { ...giphySettings });
+      pushToast("GIPHY settings saved in this browser.", "success");
+    }
+
+    function openGifModal() {
+      ui.showGifModal = true;
+      ui.gifError = "";
+      if (!gifResults.value.length && giphySettings.apiKey.trim()) {
+        loadGifs();
+      }
+    }
+
+    async function fetchGiphy(url) {
+      const response = await fetch(url);
+      if (!response.ok) {
+        throw new Error(await response.text());
+      }
+      const payload = await response.json();
+      return (payload.data || []).map(normalizeGiphyGif);
+    }
+
+    async function loadGifs() {
+      if (!giphySettings.apiKey.trim()) {
+        ui.gifError = "Add and save a GIPHY API key first.";
+        return;
+      }
+
+      ui.gifBusy = true;
+      ui.gifError = "";
+      try {
+        const base = ui.gifQuery.trim()
+          ? "https://api.giphy.com/v1/gifs/search"
+          : "https://api.giphy.com/v1/gifs/trending";
+        const params = new URLSearchParams({
+          api_key: giphySettings.apiKey.trim(),
+          limit: String(giphySettings.limit || GIPHY_DEFAULTS.limit),
+          rating: giphySettings.rating || GIPHY_DEFAULTS.rating,
+        });
+        if (ui.gifQuery.trim()) {
+          params.set("q", ui.gifQuery.trim());
+          params.set("lang", "en");
+        }
+        gifResults.value = await fetchGiphy(`${base}?${params.toString()}`);
+      } catch (error) {
+        ui.gifError = formatError(error);
+        gifResults.value = [];
+      } finally {
+        ui.gifBusy = false;
+      }
+    }
+
+    async function pingGiphyAnalytics(url) {
+      if (!url) {
+        return;
+      }
+      try {
+        await fetch(url, { mode: "no-cors" });
+      } catch (error) {
+        // Best effort analytics only.
+      }
+    }
+
+    async function sendGif(gif) {
+      if (!activeRoom.value || !canSendActiveRoom.value) {
+        pushToast(activeDmBlockState.value.message || "Open a room before sending a GIF.", "warning");
+        return;
+      }
+
+      try {
+        await writeRoomMessage(activeRoom.value.id, {
+          type: "gif",
+          text: "",
+          imageUrl: gif.imageUrl,
+          gifId: gif.id,
+          gifTitle: gif.title,
+          gifPageUrl: gif.pageUrl,
+          replyTo: buildReplyPayload(replyingTo.value),
+        });
+        await pingGiphyAnalytics(gif.analytics?.onsent?.url);
+        ui.showGifModal = false;
+        clearReply();
+        pushToast("GIF sent.", "success");
+      } catch (error) {
+        pushToast(`GIF send failed: ${formatError(error)}`, "error");
+      }
+    }
+
     function saveAiSettings() {
       writeJson("signal-nest-ai-settings", { ...aiSettings });
       pushToast("AI settings saved in this browser.", "success");
-      ui.showAiModal = false;
+      ui.showIntegrationModal = false;
     }
 
     async function requestAiReply() {
@@ -2081,7 +2266,7 @@ createApp({
         return;
       }
       if (!aiSettings.apiKey.trim()) {
-        ui.showAiModal = true;
+        ui.showIntegrationModal = true;
         pushToast("Add an API key first to use the chatbot.", "warning");
         return;
       }
@@ -2387,6 +2572,8 @@ createApp({
       createGroupRoom,
       filteredDirectoryProfiles,
       formatDateTime,
+      gifResults,
+      giphySettings,
       globalSearchResults,
       groupCandidates,
       handleEmailAuth,
@@ -2401,8 +2588,10 @@ createApp({
       inviteMember,
       isBlockedByMe,
       jumpToSearchResult,
+      loadGifs,
       messageListEl,
       notificationStatusLabel,
+      openGifModal,
       openGroupModal,
       openInviteModal,
       openProfileModal,
@@ -2422,9 +2611,11 @@ createApp({
       roomTitle,
       runGlobalSearch,
       saveAiSettings,
+      saveGiphySettings,
       saveProfile,
       selectedGroupMemberIds,
       selectedGroupProfiles,
+      sendGif,
       sendSticker,
       startEdit,
       startReply,

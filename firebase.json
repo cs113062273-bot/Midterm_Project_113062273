@@ -10,7 +10,19 @@
     "public": ".",
     "ignore": [
       "firebase.json",
+      ".firebaserc",
+      ".gitignore",
+      "chatroom.md",
+      "README.md",
+      "AI_reference.pdf",
+      "firestore.rules",
+      "firestore.indexes.json",
+      "storage.rules",
+      "firebase-debug.log",
+      ".git",
+      ".git/**",
       "**/.*",
+      "**/.git/**",
       "**/node_modules/**"
     ],
     "rewrites": [

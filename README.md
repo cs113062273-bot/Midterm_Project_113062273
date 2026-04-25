@@ -17,6 +17,7 @@ The app includes:
 - Global message search
 - Browser unread notifications
 - Block user logic for DM and group chat
+- GIF sending with GIPHY search
 - Emoji reactions with add and remove
 - Reply preview, scroll-to-original, and highlight
 - Custom sticker drawing canvas with multiple colors and brush sizes
@@ -89,6 +90,7 @@ The app includes:
    - Phone number
    - Address
 3. The chat UI shows the member name, email, or profile image in rooms and messages.
+4. The editable email field is a saved profile field for display in chatrooms. It does not change the Firebase Auth login email.
 
 ### Create A Direct Message
 
@@ -134,6 +136,16 @@ The app includes:
 3. Choose an image file.
 4. The image is uploaded to Firebase Storage and posted into the room.
 
+### Send GIFs
+
+1. Create a GIPHY API key from the GIPHY developer dashboard.
+2. Open `Integrations` and save the GIPHY API key, or enter it directly in the GIF modal.
+3. Open a room.
+4. Click `Send GIF`.
+5. Search or leave the query blank for trending GIFs.
+6. Click a result to send it into the room.
+7. GIF results and sending UI show `Powered by GIPHY` attribution.
+
 ### Reply To A Message
 
 1. Click `Reply` on any visible message.
@@ -162,7 +174,7 @@ The app includes:
 
 ### AI Chatbot
 
-1. Click `AI settings`.
+1. Click `Integrations`.
 2. Choose `OpenAI` or `Gemini`.
 3. Enter your API key and model.
 4. Save the settings.
