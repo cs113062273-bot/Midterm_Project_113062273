@@ -7,7 +7,7 @@ import {
   reactive,
   ref,
   watch,
-} from "https://unpkg.com/vue@3/dist/vue.esm-browser.js";
+} from "https://unpkg.com/vue@3/dist/vue.esm-browser.prod.js";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-app.js";
 import {
   GoogleAuthProvider,
@@ -2609,6 +2609,7 @@ createApp({
       roomAvatar,
       roomSubtitle,
       roomTitle,
+      sortedRooms,
       runGlobalSearch,
       saveAiSettings,
       saveGiphySettings,

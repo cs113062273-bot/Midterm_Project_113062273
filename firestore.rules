@@ -13,8 +13,14 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/rooms/$(roomId));
     }
 
+    function roomContainsCurrentUser(data) {
+      return signedIn()
+        && data.memberIds is list
+        && data.memberIds.hasAny([request.auth.uid]);
+    }
+
     function isRoomMember(roomId) {
-      return signedIn() && roomDoc(roomId).data.memberIds.hasAny([request.auth.uid]);
+      return roomContainsCurrentUser(roomDoc(roomId).data);
     }
 
     function roomCreateIsValid() {
@@ -61,9 +67,9 @@ service cloud.firestore {
     }
 
     match /rooms/{roomId} {
-      allow read: if isRoomMember(roomId);
+      allow read: if roomContainsCurrentUser(resource.data);
       allow create: if signedIn() && roomCreateIsValid();
-      allow update: if isRoomMember(roomId) && roomUpdateIsValid();
+      allow update: if roomContainsCurrentUser(resource.data) && roomUpdateIsValid();
       allow delete: if false;
 
       match /messages/{messageId} {
