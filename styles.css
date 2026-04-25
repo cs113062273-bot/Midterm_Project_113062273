@@ -276,11 +276,18 @@ img {
   flex-direction: column;
   gap: 18px;
   min-height: 0;
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
   overflow-y: auto;
   overflow-x: hidden;
 }
 
 .profile-summary {
+  flex: 0 0 auto;
+}
+
+.sidebar-list-section {
   flex: 0 0 auto;
 }
 
@@ -308,6 +315,8 @@ img {
 .profile-summary-actions {
   grid-column: 1 / -1;
   justify-content: flex-start;
+  flex-wrap: wrap;
+  min-width: 0;
 }
 
 .chat-panel {
@@ -335,19 +344,44 @@ img {
 .warning-banner,
 .setup-banner {
   padding: 14px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.sidebar-section,
+.panel-section,
+.composer-card {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.sidebar-section {
+  overflow: hidden;
 }
 
 .sidebar-scroll,
 .message-list,
 .search-results {
   min-height: 0;
+  min-width: 0;
   overflow-y: auto;
 }
 
 .sidebar-scroll {
   display: flex;
   flex-direction: column;
+  flex: 1 1 auto;
   gap: 12px;
+  width: 100%;
+  max-width: 100%;
+  padding-right: 4px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.sidebar-list-section .sidebar-scroll {
+  max-height: clamp(180px, 28vh, 320px);
 }
 
 .stack {
@@ -374,6 +408,8 @@ img {
 .search-input,
 .message-input {
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
   border-radius: 16px;
   border: 1px solid rgba(112, 84, 45, 0.18);
   background: rgba(255, 255, 255, 0.94);
@@ -490,6 +526,9 @@ img {
   gap: 12px;
   align-items: center;
   padding: 12px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   border-radius: 18px;
   background: rgba(255, 255, 255, 0.7);
   border: 1px solid transparent;
@@ -504,6 +543,7 @@ img {
 .result-row > div,
 .member-row > div {
   min-width: 0;
+  max-width: 100%;
 }
 
 .room-row:hover,
@@ -983,15 +1023,23 @@ img {
     top: 14px;
     left: 0;
     bottom: 14px;
+    height: calc(100dvh - 28px);
     width: min(92vw, 360px);
     z-index: 65;
     transform: translateX(-104%);
     transition: transform 220ms ease;
     border-radius: 0 28px 28px 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
   }
 
   .sidebar.open {
     transform: translateX(0);
+  }
+
+  .sidebar-list-section .sidebar-scroll {
+    max-height: clamp(180px, 24vh, 280px);
   }
 
   .mobile-only {
@@ -1000,6 +1048,10 @@ img {
 }
 
 @media (max-width: 720px) {
+  :root {
+    --sidebar-width: min(100%, 300px);
+  }
+
   .topbar {
     align-items: flex-start;
     flex-direction: column;
@@ -1048,5 +1100,14 @@ img {
 
   .profile-summary-card {
     grid-template-columns: 1fr;
+  }
+
+  .sidebar {
+    padding: 12px;
+    gap: 12px;
+  }
+
+  .sidebar-section {
+    padding: 12px;
   }
 }

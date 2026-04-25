@@ -412,7 +412,7 @@ createApp({
             </div>
           </section>
 
-          <section class="sidebar-section stack" style="flex: 1; min-height: 0;">
+          <section class="sidebar-section stack sidebar-list-section">
             <div class="list-header">
               <div>
                 <div class="panel-title">Your chatrooms</div>
@@ -453,7 +453,7 @@ createApp({
             </div>
           </section>
 
-          <section class="sidebar-section stack" style="flex: 1; min-height: 0;">
+          <section class="sidebar-section stack sidebar-list-section">
             <div class="list-header">
               <div>
                 <div class="panel-title">Member directory</div>
