@@ -271,7 +271,7 @@ createApp({
               title="Edit profile"
               @click="openProfileModal"
             >
-              ??
+              &#9998;
             </button>
             <button
               type="button"
@@ -280,7 +280,7 @@ createApp({
               title="Settings"
               @click="ui.showSettingsModal = true"
             >
-              ??
+              &#9881;
             </button>
             <button type="button" class="danger-btn" @click="handleSignOut">Sign out</button>
           </template>
@@ -518,7 +518,7 @@ createApp({
                   title="Toggle room search"
                   @click="ui.showRoomSearch = !ui.showRoomSearch"
                 >
-                  ??
+                  &#128269;
                 </button>
                 <button v-if="activeRoom.type === 'group'" type="button" class="header-icon-btn" aria-label="Invite member" title="Invite member" @click="openInviteModal">+</button>
                 <button
@@ -767,7 +767,7 @@ createApp({
                       @click="triggerImageUpload"
                       :disabled="ui.uploadingImage || !canSendActiveRoom"
                     >
-                      ?
+                      &#128444;
                     </button>
                     <button
                       type="button"
@@ -787,7 +787,7 @@ createApp({
                       @click="openStickerMode"
                       :disabled="!canSendActiveRoom"
                     >
-                      ?
+                      &#127912;
                     </button>
                   </div>
                   <textarea
@@ -808,7 +808,7 @@ createApp({
                     :aria-label="ui.editingMessageId ? 'Save edit' : 'Send message'"
                     @click="submitComposer"
                   >
-                    ??
+                    &#10148;
                   </button>
                 </div>
               </div>
