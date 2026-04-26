@@ -819,12 +819,6 @@ img {
   font-size: 0.82rem;
 }
 
-.message-actions {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
 .mini-btn {
   border: none;
   border-radius: 999px;
@@ -844,14 +838,72 @@ img {
   flex-wrap: wrap;
 }
 
+.message-inline-layout {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.message-side-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  flex: 0 0 auto;
+}
+
+.message-icon-btn {
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1rem;
+}
+
+.message-icon-btn-muted {
+  color: #8e8c87;
+}
+
+.message-icon-btn-danger {
+  color: #9b3525;
+}
+
 .emoji-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   border: 1px solid var(--line);
   background: #fff;
+  border-radius: 999px;
+  padding: 6px 10px;
 }
 
 .emoji-chip.active {
   background: var(--accent-soft);
   border-color: #b7d7d4;
+}
+
+.message-reaction-picker {
+  margin-top: 10px;
+  padding: 12px;
+  border-radius: 20px;
+  background: rgba(255, 252, 246, 0.96);
+  border: 1px solid rgba(112, 84, 45, 0.14);
+  box-shadow: 0 14px 32px rgba(55, 37, 15, 0.12);
+  gap: 10px;
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.message-action-emoji {
+  min-width: 46px;
+  min-height: 46px;
+  font-size: 1.2rem;
 }
 
 .composer-shell {
@@ -1001,15 +1053,25 @@ img {
   border-radius: 12px;
 }
 
-.room-sticker-unsend {
+.room-sticker-actions {
   position: absolute;
   right: 0;
-  bottom: -42px;
+  bottom: -90px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.room-sticker-action-btn {
   border: none;
   border-radius: 999px;
   padding: 8px 12px;
   background: rgba(36, 24, 10, 0.86);
   color: #fff;
+}
+
+.room-sticker-action-btn.danger {
+  background: rgba(145, 45, 34, 0.92);
 }
 
 .sticker-overlay-canvas {

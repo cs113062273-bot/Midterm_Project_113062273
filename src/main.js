@@ -271,7 +271,7 @@ createApp({
               title="Edit profile"
               @click="openProfileModal"
             >
-              ✎
+              ??
             </button>
             <button
               type="button"
@@ -280,7 +280,7 @@ createApp({
               title="Settings"
               @click="ui.showSettingsModal = true"
             >
-              ⚙
+              ??
             </button>
             <button type="button" class="danger-btn" @click="handleSignOut">Sign out</button>
           </template>
@@ -518,7 +518,7 @@ createApp({
                   title="Toggle room search"
                   @click="ui.showRoomSearch = !ui.showRoomSearch"
                 >
-                  🔍
+                  ??
                 </button>
                 <button v-if="activeRoom.type === 'group'" type="button" class="header-icon-btn" aria-label="Invite member" title="Invite member" @click="openInviteModal">+</button>
                 <button
@@ -539,6 +539,7 @@ createApp({
               <div v-if="activeDmBlockState.blocked" class="warning-banner" style="margin: 14px 20px 0;">
                 {{ activeDmBlockState.message }}
               </div>
+
 
               <div
                 class="message-list"
@@ -571,75 +572,80 @@ createApp({
                         {{ message.senderName || message.senderEmail || 'Unknown member' }}
                       </div>
 
-                      <div
-                        class="message-bubble"
-                        :class="{ highlighted: ui.highlightMessageId === message.id, unsent: message.unsent }"
-                        :ref="(element) => registerMessageElement(message.id, element)"
-                      >
-                        <div v-if="message.replyTo" class="reply-preview">
-                          <button type="button" @click="focusOriginalMessage(message.replyTo.id)">
-                            <strong>{{ replySenderLabel(message.replyTo) }}</strong>
-                            <div class="muted">{{ replyPreviewText(message.replyTo) }}</div>
+                      <div class="message-inline-layout">
+                        <div
+                          class="message-bubble"
+                          :class="{ highlighted: ui.highlightMessageId === message.id, unsent: message.unsent }"
+                          :ref="(element) => registerMessageElement(message.id, element)"
+                        >
+                          <div v-if="message.replyTo" class="reply-preview">
+                            <button type="button" @click.stop="focusOriginalMessage(message.replyTo.id)">
+                              <strong>{{ replySenderLabel(message.replyTo) }}</strong>
+                              <div class="muted">{{ replyPreviewText(message.replyTo) }}</div>
+                            </button>
+                          </div>
+
+                          <p v-if="message.unsent" class="message-text"><em>This message was unsent.</em></p>
+                          <template v-else-if="message.type === 'image' || message.type === 'gif'">
+                            <div class="message-media">
+                              <img :src="message.imageUrl" :alt="message.fileName || message.gifTitle || 'Shared media'">
+                            </div>
+                            <p v-if="message.gifPageUrl" class="tiny-copy" style="margin-top: 10px;">
+                              <a :href="message.gifPageUrl" target="_blank" rel="noreferrer noopener">Powered by GIPHY</a>
+                            </p>
+                            <p v-if="message.text" class="message-text" style="margin-top: 10px;">{{ message.text }}</p>
+                          </template>
+                          <template v-else>
+                            <p class="message-text">{{ message.text }}</p>
+                          </template>
+
+                          <div class="message-meta">
+                            <span>{{ formatDateTime(message.createdAt) }}</span>
+                            <span v-if="message.editedAt && !message.unsent">Edited</span>
+                            <span v-if="message.type === 'system'">System</span>
+                          </div>
+                        </div>
+
+                        <div v-if="!message.unsent && message.type !== 'system'" class="message-side-actions">
+                          <button type="button" class="message-icon-btn" title="Reply" aria-label="Reply" @click="startReply(message)">&#8617;</button>
+                          <button
+                            type="button"
+                            class="message-icon-btn message-icon-btn-muted"
+                            title="React"
+                            aria-label="React"
+                            @click="toggleReactionPicker(message)"
+                          >
+                            &#9786;
+                          </button>
+                          <button
+                            v-if="message.senderId === user.uid"
+                            type="button"
+                            class="message-icon-btn message-icon-btn-danger"
+                            title="Unsend"
+                            aria-label="Unsend"
+                            @click="unsendMessage(message)"
+                          >
+                            &#128465;
                           </button>
                         </div>
 
-                        <p v-if="message.unsent" class="message-text"><em>This message was unsent.</em></p>
-                        <template v-else-if="message.type === 'image' || message.type === 'gif'">
-                          <div class="message-media">
-                            <img :src="message.imageUrl" :alt="message.fileName || message.gifTitle || 'Shared media'">
-                          </div>
-                          <p v-if="message.gifPageUrl" class="tiny-copy" style="margin-top: 10px;">
-                            <a :href="message.gifPageUrl" target="_blank" rel="noreferrer noopener">Powered by GIPHY</a>
-                          </p>
-                          <p v-if="message.text" class="message-text" style="margin-top: 10px;">{{ message.text }}</p>
-                        </template>
-                        <template v-else>
-                          <p class="message-text">{{ message.text }}</p>
-                        </template>
-
-                        <div class="message-meta">
-                          <span>{{ formatDateTime(message.createdAt) }}</span>
-                          <span v-if="message.editedAt && !message.unsent">Edited</span>
-                          <span v-if="message.type === 'system'">System</span>
-                        </div>
-                      </div>
-
                       <div class="reaction-row" v-if="reactionEntries(message).length">
-                        <button
+                        <span
                           v-for="entry in reactionEntries(message)"
                           :key="entry.emoji"
-                          type="button"
                           class="emoji-chip"
                           :class="{ active: entry.active }"
-                          @click="toggleReaction(message, entry.emoji)"
                         >
                           {{ entry.emoji }} {{ entry.count }}
-                        </button>
+                        </span>
                       </div>
 
-                      <div class="message-actions" v-if="!message.unsent && message.type !== 'system'">
-                        <button type="button" class="mini-btn" @click="startReply(message)">Reply</button>
-                        <button
-                          v-if="message.senderId === user.uid && message.type === 'text'"
-                          type="button"
-                          class="mini-btn"
-                          @click="startEdit(message)"
-                        >
-                          Edit
-                        </button>
-                        <button
-                          v-if="message.senderId === user.uid"
-                          type="button"
-                          class="mini-btn"
-                          @click="unsendMessage(message)"
-                        >
-                          Unsend
-                        </button>
+                      <div v-if="isReactionPickerOpen(message)" class="message-reaction-picker">
                         <button
                           v-for="emoji in REACTION_OPTIONS"
                           :key="emoji + '-' + message.id"
                           type="button"
-                          class="mini-btn"
+                          class="mini-btn message-action-emoji"
                           :class="{ active: hasReacted(message, emoji) }"
                           @click="toggleReaction(message, emoji)"
                         >
@@ -659,14 +665,23 @@ createApp({
                       @click.stop="ui.selectedStickerId = ui.selectedStickerId === message.id ? '' : message.id"
                     >
                       <img :src="message.imageUrl" alt="">
-                      <button
-                        v-if="message.senderId === user.uid && ui.selectedStickerId === message.id"
-                        type="button"
-                        class="room-sticker-unsend"
-                        @click.stop="unsendMessage(message)"
-                      >
-                        Unsend
-                      </button>
+                      <div v-if="ui.selectedStickerId === message.id" class="room-sticker-actions">
+                        <button
+                          type="button"
+                          class="room-sticker-action-btn"
+                          @click.stop="downloadMedia(message)"
+                        >
+                          Save
+                        </button>
+                        <button
+                          v-if="message.senderId === user.uid"
+                          type="button"
+                          class="room-sticker-action-btn danger"
+                          @click.stop="unsendMessage(message)"
+                        >
+                          Unsend
+                        </button>
+                      </div>
                     </div>
                   </div>
 
@@ -751,7 +766,7 @@ createApp({
                       @click="triggerImageUpload"
                       :disabled="ui.uploadingImage || !canSendActiveRoom"
                     >
-                      🖼
+                      ?
                     </button>
                     <button
                       type="button"
@@ -771,7 +786,7 @@ createApp({
                       @click="openStickerMode"
                       :disabled="!canSendActiveRoom"
                     >
-                      🎨
+                      ?
                     </button>
                   </div>
                   <textarea
@@ -792,7 +807,7 @@ createApp({
                     :aria-label="ui.editingMessageId ? 'Save edit' : 'Send message'"
                     @click="submitComposer"
                   >
-                    ➤
+                    ??
                   </button>
                 </div>
               </div>
@@ -1126,6 +1141,7 @@ createApp({
       highlightMessageId: "",
       pendingFocusMessageId: "",
       selectedStickerId: "",
+      reactionPickerMessageId: "",
     });
     const imageInputEl = ref(null);
     const profileImageInputEl = ref(null);
@@ -1146,7 +1162,6 @@ createApp({
     let stopOutgoingBlocks = null;
     let stopIncomingBlocks = null;
     let subscribedRoomId = "";
-
     const profileMap = computed(() => {
       const mapped = new Map();
       profiles.value.forEach((profile) => {
@@ -1436,6 +1451,18 @@ createApp({
       return Array.isArray(message.reactions?.[emoji]) && message.reactions[emoji].includes(user.value?.uid);
     }
 
+    function isReactionPickerOpen(message) {
+      return ui.reactionPickerMessageId === message.id;
+    }
+
+    function toggleReactionPicker(message) {
+      if (!message || message.unsent || message.type === "system") {
+        return;
+      }
+      ui.selectedStickerId = "";
+      ui.reactionPickerMessageId = ui.reactionPickerMessageId === message.id ? "" : message.id;
+    }
+
     function isMessageHiddenForCurrentUser(message, room = activeRoom.value) {
       if (!room || room.type !== "group" || message.type === "system") {
         return false;
@@ -1650,7 +1677,15 @@ createApp({
       stopMessages = onSnapshot(
         roomMessagesQuery,
         (snapshot) => {
-          messages.value = snapshot.docs.map(mapMessage);
+          const previousMessages = messages.value;
+          const previousLastMessage = previousMessages[previousMessages.length - 1] || null;
+          const wasNearBottom = isMessageListNearBottom();
+          const nextMessages = snapshot.docs.map(mapMessage);
+          const nextLastMessage = nextMessages[nextMessages.length - 1] || null;
+          const appendedNewLastMessage = !!nextLastMessage && nextLastMessage.id !== previousLastMessage?.id;
+          const shouldAutoScroll = !previousMessages.length
+            || (appendedNewLastMessage && (wasNearBottom || nextLastMessage.senderId === user.value?.uid));
+          messages.value = nextMessages;
           nextTick(() => {
             if (!document.hidden) {
               markRoomAsSeen(roomId);
@@ -1658,7 +1693,7 @@ createApp({
             if (ui.pendingFocusMessageId) {
               focusOriginalMessage(ui.pendingFocusMessageId);
               ui.pendingFocusMessageId = "";
-            } else {
+            } else if (shouldAutoScroll) {
               scrollMessageListToBottom();
             }
           });
@@ -1674,6 +1709,14 @@ createApp({
         return;
       }
       messageListEl.value.scrollTop = messageListEl.value.scrollHeight;
+    }
+
+    function isMessageListNearBottom() {
+      const list = messageListEl.value;
+      if (!list) {
+        return true;
+      }
+      return list.scrollHeight - list.scrollTop - list.clientHeight < 96;
     }
 
     function resizeComposerInput() {
@@ -1952,6 +1995,8 @@ createApp({
     function openRoom(roomId) {
       activeRoomId.value = roomId;
       ui.mobileSidebarOpen = false;
+      ui.reactionPickerMessageId = "";
+      ui.selectedStickerId = "";
     }
 
     function canDeleteRoom(room) {
@@ -2006,6 +2051,7 @@ createApp({
     function startReply(message) {
       replyingTo.value = buildReplyPayload(message);
       ui.editingMessageId = "";
+      ui.reactionPickerMessageId = "";
     }
 
     function clearReply() {
@@ -2124,6 +2170,7 @@ createApp({
         pushToast("Only your own messages can be unsent.", "warning");
         return;
       }
+      ui.reactionPickerMessageId = "";
       try {
         if (message.storagePath) {
           try {
@@ -2170,14 +2217,28 @@ createApp({
           const snapshot = await transaction.get(messageRef);
           const current = snapshot.data();
           const reactions = { ...(current.reactions || {}) };
-          const existing = Array.isArray(reactions[emoji]) ? [...reactions[emoji]] : [];
-          const hasCurrentUser = existing.includes(user.value.uid);
-          reactions[emoji] = hasCurrentUser
-            ? existing.filter((uid) => uid !== user.value.uid)
-            : [...existing, user.value.uid];
-          if (!reactions[emoji].length) {
-            delete reactions[emoji];
+          let previousEmoji = "";
+
+          Object.entries(reactions).forEach(([key, members]) => {
+            if (!Array.isArray(members)) {
+              delete reactions[key];
+              return;
+            }
+            if (members.includes(user.value.uid)) {
+              previousEmoji = key;
+            }
+            const filtered = members.filter((uid) => uid !== user.value.uid);
+            if (filtered.length) {
+              reactions[key] = filtered;
+            } else {
+              delete reactions[key];
+            }
+          });
+
+          if (previousEmoji !== emoji) {
+            reactions[emoji] = [...(reactions[emoji] || []), user.value.uid];
           }
+
           transaction.update(messageRef, {
             reactions,
             updatedAt: serverTimestamp(),
@@ -2185,8 +2246,55 @@ createApp({
         });
       } catch (error) {
         pushToast(`Reaction update failed: ${formatError(error)}`, "error");
+      } finally {
+        ui.reactionPickerMessageId = "";
       }
     }
+
+    function downloadFileFromUrl(url, filename) {
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = filename;
+      link.rel = "noreferrer noopener";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+    }
+
+    function mediaDownloadName(message) {
+      const baseName = (message.fileName || message.gifTitle || `${message.type || "media"}-${message.id || "download"}`)
+        .replace(/[\\/:*?"<>|]+/g, "-")
+        .trim();
+      if (message.type === "gif") {
+        return baseName.endsWith(".gif") ? baseName : `${baseName}.gif`;
+      }
+      if (message.type === "sticker") {
+        return baseName.endsWith(".png") ? baseName : `${baseName}.png`;
+      }
+      return baseName || "download";
+    }
+
+    async function downloadMedia(message) {
+      if (!message?.imageUrl) {
+        return;
+      }
+      const filename = mediaDownloadName(message);
+      try {
+        const response = await fetch(message.imageUrl);
+        if (!response.ok) {
+          throw new Error("Download unavailable");
+        }
+        const blob = await response.blob();
+        const objectUrl = URL.createObjectURL(blob);
+        downloadFileFromUrl(objectUrl, filename);
+        window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+        pushToast("Download started.", "success");
+      } catch (error) {
+        window.open(message.imageUrl, "_blank", "noopener");
+        pushToast("Opened the image in a new tab so you can save it.", "info");
+      }
+    }
+
 
     function isBlockedByMe(uid) {
       return blockedByMeIds.value.has(uid);
@@ -2810,10 +2918,13 @@ createApp({
       blockRelationshipLabel,
       focusOriginalMessage,
       cancelEdit,
+      downloadMedia,
+      isReactionPickerOpen,
       openStickerMode,
       extendStroke,
       endStroke,
       replyingTo,
+      toggleReactionPicker,
     };
   },
 }).mount("#app");
