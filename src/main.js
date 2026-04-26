@@ -628,6 +628,7 @@ createApp({
                             &#128465;
                           </button>
                         </div>
+                      </div>
 
                       <div class="reaction-row" v-if="reactionEntries(message).length">
                         <span
