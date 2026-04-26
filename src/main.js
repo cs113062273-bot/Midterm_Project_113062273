@@ -545,6 +545,12 @@ createApp({
                 class="message-list"
                 :class="{ 'sticker-drawing': stickerDraft.active }"
                 ref="messageListEl"
+                @pointerdown="handleStickerLongPressStart"
+                @pointerup="handleStickerLongPressEnd"
+                @pointermove="handleStickerLongPressMove"
+                @pointercancel="handleStickerLongPressEnd"
+                @pointerleave="handleStickerLongPressEnd"
+                @click.capture="handleStickerLayerClickCapture"
               >
                 <div class="message-scene" ref="messageSceneEl">
                   <div v-if="!visibleTimelineMessages.length && !visibleStickerMessages.length" class="empty-state" style="padding: 18px;">
@@ -663,7 +669,6 @@ createApp({
                       class="room-sticker"
                       :class="{ selected: ui.selectedStickerId === message.id, own: message.senderId === user.uid }"
                       :style="roomStickerStyle(message)"
-                      @click.stop="ui.selectedStickerId = ui.selectedStickerId === message.id ? '' : message.id"
                     >
                       <img :src="message.imageUrl" alt="">
                       <div v-if="ui.selectedStickerId === message.id" class="room-sticker-actions">
@@ -1163,6 +1168,10 @@ createApp({
     let stopOutgoingBlocks = null;
     let stopIncomingBlocks = null;
     let subscribedRoomId = "";
+    let stickerHoldTimer = 0;
+    let stickerHoldTargetId = "";
+    let stickerHoldStartPoint = null;
+    let stickerLongPressConsumed = false;
     const profileMap = computed(() => {
       const mapped = new Map();
       profiles.value.forEach((profile) => {
@@ -1435,6 +1444,105 @@ createApp({
         width: `${message.stickerWidth || 1}px`,
         height: `${message.stickerHeight || 1}px`,
       };
+    }
+
+    function stickerScenePoint(event) {
+      const scene = messageSceneEl.value;
+      if (!scene) {
+        return null;
+      }
+      const rect = scene.getBoundingClientRect();
+      return {
+        x: event.clientX - rect.left,
+        y: event.clientY - rect.top,
+      };
+    }
+
+    function stickerAtPoint(event) {
+      if (stickerDraft.active) {
+        return null;
+      }
+      const point = stickerScenePoint(event);
+      if (!point) {
+        return null;
+      }
+      for (let index = visibleStickerMessages.value.length - 1; index >= 0; index -= 1) {
+        const sticker = visibleStickerMessages.value[index];
+        const left = Number(sticker.stickerLeft || 0);
+        const top = Number(sticker.stickerTop || 0);
+        const width = Number(sticker.stickerWidth || 0);
+        const height = Number(sticker.stickerHeight || 0);
+        if (
+          point.x >= left
+          && point.x <= left + width
+          && point.y >= top
+          && point.y <= top + height
+        ) {
+          return sticker;
+        }
+      }
+      return null;
+    }
+
+    function clearStickerLongPressState() {
+      if (stickerHoldTimer) {
+        window.clearTimeout(stickerHoldTimer);
+        stickerHoldTimer = 0;
+      }
+      stickerHoldTargetId = "";
+      stickerHoldStartPoint = null;
+    }
+
+    function handleStickerLongPressStart(event) {
+      if (stickerDraft.active) {
+        return;
+      }
+      const sticker = stickerAtPoint(event);
+      if (!sticker) {
+        stickerLongPressConsumed = false;
+        return;
+      }
+      clearStickerLongPressState();
+      stickerLongPressConsumed = false;
+      stickerHoldTargetId = sticker.id;
+      stickerHoldStartPoint = stickerScenePoint(event);
+      stickerHoldTimer = window.setTimeout(() => {
+        ui.reactionPickerMessageId = "";
+        ui.selectedStickerId = sticker.id;
+        stickerLongPressConsumed = true;
+        clearStickerLongPressState();
+      }, 420);
+    }
+
+    function handleStickerLongPressMove(event) {
+      if (!stickerHoldTimer || !stickerHoldStartPoint) {
+        return;
+      }
+      const point = stickerScenePoint(event);
+      if (!point) {
+        clearStickerLongPressState();
+        return;
+      }
+      const moved = Math.hypot(point.x - stickerHoldStartPoint.x, point.y - stickerHoldStartPoint.y);
+      if (moved > 10) {
+        clearStickerLongPressState();
+      }
+    }
+
+    function handleStickerLongPressEnd() {
+      clearStickerLongPressState();
+    }
+
+    function handleStickerLayerClickCapture(event) {
+      if (stickerLongPressConsumed) {
+        event.preventDefault();
+        event.stopPropagation();
+        stickerLongPressConsumed = false;
+        return;
+      }
+      if (!event.target.closest(".room-sticker-actions")) {
+        ui.selectedStickerId = "";
+      }
     }
 
     function reactionEntries(message) {
@@ -2877,6 +2985,10 @@ createApp({
       profileDraft,
       profileImageInputEl,
       reactionEntries,
+      handleStickerLayerClickCapture,
+      handleStickerLongPressEnd,
+      handleStickerLongPressMove,
+      handleStickerLongPressStart,
       roomStickerStyle,
       replySenderLabel,
       registerMessageElement,

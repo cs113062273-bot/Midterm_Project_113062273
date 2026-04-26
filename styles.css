@@ -1037,8 +1037,12 @@ img {
 
 .room-sticker {
   position: absolute;
-  pointer-events: auto;
+  pointer-events: none;
   user-select: none;
+}
+
+.room-sticker.selected {
+  pointer-events: auto;
 }
 
 .room-sticker img {
@@ -1060,6 +1064,7 @@ img {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  pointer-events: auto;
 }
 
 .room-sticker-action-btn {
