@@ -50,6 +50,30 @@ const FIREBASE_SDK_READY = firebaseProjectConfigured;
 const REACTION_OPTIONS = ["\u{1F44D}", "\u{2764}\u{FE0F}", "\u{1F602}", "\u{1F62E}", "\u{1F389}"];
 const STICKER_COLORS = ["#111827", "#ef4444", "#0ea5e9", "#22c55e", "#f59e0b", "#a855f7"];
 const BRUSH_SIZES = [4, 8, 14, 22];
+const STICKER_TOOLS = [
+  { id: "brush", label: "Brush" },
+  { id: "eraser", label: "Eraser" },
+];
+const STICKER_BRUSH_CURSOR = `url("data:image/svg+xml;utf8,${encodeURIComponent(`
+  <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+    <g transform="translate(2 1) rotate(22 14 14)">
+      <path d="M19.5 3.5 24 8l-12 12-4.5 1 1-4.5L19.5 3.5z" fill="#111827"/>
+      <path d="M18 5 22.5 9.5" stroke="#fbbf24" stroke-width="1.7" stroke-linecap="round"/>
+      <path d="M8.2 17.8 10.4 20" stroke="#ffffff" stroke-width="1.5" stroke-linecap="round"/>
+      <path d="M7.6 20.8 12 19.9 9 16.9z" fill="#f8fafc"/>
+    </g>
+  </svg>
+`)}") 10 23, crosshair`;
+const STICKER_ERASER_CURSOR = `url("data:image/svg+xml;utf8,${encodeURIComponent(`
+  <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+    <g transform="translate(4 4) rotate(45 12 12)">
+      <path d="M7 5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v9H7z" fill="#fb7185"/>
+      <path d="M7 14h10v5a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2z" fill="#f8fafc"/>
+      <rect x="7" y="3" width="10" height="18" rx="2" fill="none" stroke="#111827" stroke-width="1.7" stroke-linejoin="round"/>
+      <line x1="7" y1="14" x2="17" y2="14" stroke="#111827" stroke-width="1.7"/>
+    </g>
+  </svg>
+`)}") 10 22, crosshair`;
 const GIPHY_DEFAULTS = {
   apiKey: "GPqrvh93DjBr66igYYso3y1GrtZ9Zhed",
   rating: "pg",
@@ -203,6 +227,7 @@ function createEmptyStickerDraft() {
     height: 280,
     color: STICKER_COLORS[0],
     size: BRUSH_SIZES[1],
+    tool: STICKER_TOOLS[0].id,
     strokes: [],
     currentStroke: null,
     drawing: false,
@@ -624,6 +649,16 @@ createApp({
                             &#9786;
                           </button>
                           <button
+                            v-if="message.senderId === user.uid && message.type === 'text'"
+                            type="button"
+                            class="message-icon-btn"
+                            title="Edit"
+                            aria-label="Edit"
+                            @click="startEdit(message)"
+                          >
+                            &#9998;
+                          </button>
+                          <button
                             v-if="message.senderId === user.uid"
                             type="button"
                             class="message-icon-btn message-icon-btn-danger"
@@ -695,7 +730,7 @@ createApp({
                     v-if="stickerDraft.active"
                     ref="stickerCanvasEl"
                     class="sticker-canvas sticker-overlay-canvas"
-                    :style="{ width: stickerDraft.width + 'px', height: stickerDraft.height + 'px' }"
+                    :style="{ width: stickerDraft.width + 'px', height: stickerDraft.height + 'px', cursor: stickerCanvasCursor }"
                     @pointerdown="startStroke"
                     @pointermove="extendStroke"
                     @pointerup="endStroke"
@@ -730,35 +765,88 @@ createApp({
                 </div>
 
                 <div class="composer-card sticker-controls" v-if="stickerDraft.active">
-                  <div class="action-row">
-                    <button type="button" class="ghost-btn" @click="clearSticker">Clear</button>
-                    <button type="button" class="ghost-btn" @click="closeStickerMode">Cancel</button>
+                  <div class="action-row sticker-toolbar-row">
+                    <div class="sticker-toolbar-group">
+                      <button type="button" class="ghost-btn" @click="clearSticker">Clear</button>
+                      <button type="button" class="ghost-btn" @click="closeStickerMode">Cancel</button>
+                      <button
+                        v-for="tool in STICKER_TOOLS"
+                        :key="tool.id"
+                        type="button"
+                        class="brush-dot tool-chip"
+                        :class="{ active: stickerDraft.tool === tool.id }"
+                        @pointerdown.stop.prevent="setStickerTool(tool.id)"
+                        @click.stop.prevent="setStickerTool(tool.id)"
+                        :title="tool.label"
+                        :aria-label="tool.label"
+                      >
+                        <svg
+                          v-if="tool.id === 'brush'"
+                          aria-hidden="true"
+                          class="tool-chip-svg"
+                          viewBox="0 0 24 24"
+                        >
+                          <path
+                            d="M15.2 3.2 20.8 8.8 10.4 19.2 6 20l.8-4.4L15.2 3.2z"
+                            fill="#111827"
+                          />
+                          <path
+                            d="M14 4.6 19.4 10"
+                            fill="none"
+                            stroke="#fde68a"
+                            stroke-linecap="round"
+                            stroke-width="1.6"
+                          />
+                          <path
+                            d="M6.8 19.2 10.9 18.4 7.6 15.1z"
+                            fill="#f8fafc"
+                          />
+                        </svg>
+                        <svg
+                          v-else
+                          aria-hidden="true"
+                          class="tool-chip-svg"
+                          viewBox="0 0 24 24"
+                        >
+                          <g transform="rotate(45 12 12)">
+                            <path d="M7 5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v9H7z" fill="#fb7185"/>
+                            <path d="M7 14h10v5a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2z" fill="#f8fafc"/>
+                            <rect x="7" y="3" width="10" height="18" rx="2" fill="none" stroke="#111827" stroke-width="1.6" stroke-linejoin="round"/>
+                            <line x1="7" y1="14" x2="17" y2="14" stroke="#111827" stroke-width="1.6"/>
+                          </g>
+                        </svg>
+                      </button>
+                    </div>
                   </div>
-                  <div class="action-row sticker-controls-row">
-                    <button
-                      v-for="size in BRUSH_SIZES"
-                      :key="size"
-                      type="button"
-                      class="brush-dot"
-                      :class="{ active: stickerDraft.size === size }"
-                      @click="stickerDraft.size = size"
-                    >
-                      {{ size }}px
-                    </button>
-                  </div>
-                  <div class="action-row sticker-controls-row">
-                    <button
-                      v-for="color in STICKER_COLORS"
-                      :key="color"
-                      type="button"
-                      class="color-dot"
-                      :class="{ active: stickerDraft.color === color }"
-                      :style="{ backgroundColor: color }"
-                      @click="stickerDraft.color = color"
-                    ></button>
-                    <button type="button" class="btn" :disabled="ui.stickerBusy || !stickerDraft.strokes.length" @click="sendSticker">
-                      {{ ui.stickerBusy ? 'Sending...' : 'Send' }}
-                    </button>
+                  <div class="action-row sticker-controls-row sticker-options-row">
+                    <div class="sticker-toolbar-group">
+                      <button
+                        v-for="size in BRUSH_SIZES"
+                        :key="size"
+                        type="button"
+                        class="brush-dot"
+                        :class="{ active: stickerDraft.size === size }"
+                        @click="stickerDraft.size = size"
+                      >
+                        {{ size }}px
+                      </button>
+                    </div>
+                    <div class="sticker-toolbar-group sticker-toolbar-group-end">
+                      <div v-if="stickerDraft.tool !== 'eraser'" class="pill-select sticker-color-row">
+                        <button
+                          v-for="color in STICKER_COLORS"
+                          :key="color"
+                          type="button"
+                          class="color-dot"
+                          :class="{ active: stickerDraft.color === color }"
+                          :style="{ backgroundColor: color }"
+                          @click="stickerDraft.color = color"
+                        ></button>
+                      </div>
+                      <button type="button" class="btn" :disabled="ui.stickerBusy || !stickerDraft.strokes.length" @click="sendSticker">
+                        {{ ui.stickerBusy ? 'Sending...' : 'Send' }}
+                      </button>
+                    </div>
                   </div>
                 </div>
 
@@ -1190,6 +1278,10 @@ createApp({
       return profileMap.value.get(peerId) || null;
     });
 
+    const stickerCanvasCursor = computed(() => (
+      stickerDraft.tool === "eraser" ? STICKER_ERASER_CURSOR : STICKER_BRUSH_CURSOR
+    ));
+
     const notificationStatusLabel = computed(() => {
       if (!("Notification" in window)) {
         return "Notifications unsupported";
@@ -1570,6 +1662,13 @@ createApp({
       }
       ui.selectedStickerId = "";
       ui.reactionPickerMessageId = ui.reactionPickerMessageId === message.id ? "" : message.id;
+    }
+
+    function setStickerTool(toolId) {
+      if (!toolId) {
+        return;
+      }
+      stickerDraft.tool = toolId;
     }
 
     function isMessageHiddenForCurrentUser(message, room = activeRoom.value) {
@@ -2693,6 +2792,7 @@ createApp({
       stickerDraft.currentStroke = {
         color: stickerDraft.color,
         size: stickerDraft.size,
+        tool: stickerDraft.tool,
         points: [point],
       };
       stickerDraft.drawing = true;
@@ -2723,6 +2823,8 @@ createApp({
         return;
       }
 
+      context.save();
+      context.globalCompositeOperation = stroke.tool === "eraser" ? "destination-out" : "source-over";
       context.strokeStyle = stroke.color;
       context.lineWidth = stroke.size;
       context.lineCap = "round";
@@ -2734,6 +2836,7 @@ createApp({
         context.lineTo(stroke.points[0].x + 0.01, stroke.points[0].y + 0.01);
       }
       context.stroke();
+      context.restore();
     }
 
     function renderStickerCanvas() {
@@ -2935,6 +3038,7 @@ createApp({
     return {
       REACTION_OPTIONS,
       STICKER_COLORS,
+      STICKER_TOOLS,
       BRUSH_SIZES,
       activeDmBlockState,
       activePeer,
@@ -3005,6 +3109,7 @@ createApp({
       sortedRooms,
       runGlobalSearch,
       saveProfile,
+      setStickerTool,
       selectedGroupMemberIds,
       selectedGroupProfiles,
       sendGif,
