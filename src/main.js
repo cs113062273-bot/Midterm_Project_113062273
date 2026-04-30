@@ -1116,6 +1116,9 @@ createApp({
             <button type="button" class="ghost-btn" @click="requestNotifications">
               {{ notificationStatusLabel }}
             </button>
+            <button type="button" class="ghost-btn" @click="testNotification" v-if="notificationPermission === 'granted'">
+              Test Notification (3s delay)
+            </button>
           </div>
         </div>
       </div>
@@ -1246,6 +1249,7 @@ createApp({
     const profileImageFile = ref(null);
     const seenMessageIds = ref({});
     const previousRoomLastMessageIds = ref({});
+    const notificationPermission = ref(window.Notification ? Notification.permission : "default");
     const messageElementMap = new Map();
 
     let stopAuth = null;
@@ -1286,10 +1290,10 @@ createApp({
       if (!("Notification" in window)) {
         return "Notifications unsupported";
       }
-      if (Notification.permission === "granted") {
+      if (notificationPermission.value === "granted") {
         return "Notifications enabled";
       }
-      if (Notification.permission === "denied") {
+      if (notificationPermission.value === "denied") {
         return "Notifications blocked";
       }
       return "Enable notifications";
@@ -1803,14 +1807,20 @@ createApp({
       if (isActiveVisible) {
         return;
       }
-      const notification = new Notification(roomTitle(room), {
-        body: room.lastMessage.preview || "New unread message",
-        icon: roomAvatar(room) || DEFAULT_AVATAR,
-      });
-      notification.onclick = () => {
-        window.focus();
-        openRoom(room.id);
-      };
+
+      console.log(`[Notification] Showing notification for room: ${roomTitle(room)}`);
+      try {
+        const notification = new Notification(roomTitle(room), {
+          body: room.lastMessage.preview || "New unread message",
+          icon: roomAvatar(room) || DEFAULT_AVATAR,
+        });
+        notification.onclick = () => {
+          window.focus();
+          openRoom(room.id);
+        };
+      } catch (error) {
+        console.error("[Notification] Failed to create notification:", error);
+      }
     }
 
     function subscribeRooms() {
@@ -2546,11 +2556,30 @@ createApp({
         return;
       }
       const result = await Notification.requestPermission();
+      notificationPermission.value = result;
       if (result === "granted") {
         pushToast("Unread message notifications enabled.", "success");
       } else {
         pushToast("Notification permission was not granted.", "warning");
       }
+    }
+
+    function testNotification() {
+      pushToast("Notification will appear in 3 seconds. Switch to another tab or minimize now!", "info");
+      window.setTimeout(() => {
+        if (Notification.permission === "granted") {
+          const n = new Notification("Test Notification", {
+            body: "This is a test notification from Signal Nest.",
+            icon: DEFAULT_AVATAR,
+          });
+          n.onclick = () => {
+            window.focus();
+          };
+          console.log("[Notification] Test notification triggered.");
+        } else {
+          pushToast("Cannot test: Notification permission not granted.", "warning");
+        }
+      }, 3000);
     }
 
     async function runGlobalSearch() {
@@ -3078,6 +3107,8 @@ createApp({
       messageListEl,
       messageSceneEl,
       notificationStatusLabel,
+      notificationPermission,
+      testNotification,
       openGifModal,
       openGroupModal,
       openInviteModal,
