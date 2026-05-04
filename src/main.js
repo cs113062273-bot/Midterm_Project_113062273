@@ -79,6 +79,57 @@ const GIPHY_DEFAULTS = {
   rating: "pg",
   limit: 12,
 };
+const HERO_SLICE_COUNT = 5;
+const HERO_FEATURES = [
+  {
+    id: "auth",
+    eyebrow: "Feature 01",
+    title: "Auth + profile",
+    body: "Email sign up/sign in, Google sign in, editable profile fields, and photo upload.",
+    detail: "Identity and account setup flow",
+    accent: "Sign in fast",
+    background: [
+      "radial-gradient(circle at 16% 20%, rgba(255, 250, 242, 0.88), transparent 30%)",
+      "linear-gradient(135deg, #0f6f6e 0%, #4cb6ad 36%, #f6c36d 100%)",
+    ].join(", "),
+  },
+  {
+    id: "rooms",
+    eyebrow: "Feature 02",
+    title: "Realtime chatrooms",
+    body: "Full room history, DM creation, group invites, unread indicators, and search.",
+    detail: "Live room switching and discovery",
+    accent: "Stay synced",
+    background: [
+      "radial-gradient(circle at 82% 18%, rgba(255, 255, 255, 0.76), transparent 24%)",
+      "linear-gradient(135deg, #133b6c 0%, #3478b8 42%, #d7eef9 100%)",
+    ].join(", "),
+  },
+  {
+    id: "messaging",
+    eyebrow: "Feature 03",
+    title: "Advanced messaging",
+    body: "Edit, unsend, safe text rendering, replies, emoji reactions, image sending, and block logic.",
+    detail: "Conversation controls with safer rendering",
+    accent: "Message with control",
+    background: [
+      "radial-gradient(circle at 46% 14%, rgba(255, 248, 235, 0.82), transparent 28%)",
+      "linear-gradient(135deg, #4a2f64 0%, #8e5bd0 38%, #f6a6a0 100%)",
+    ].join(", "),
+  },
+  {
+    id: "bonus",
+    eyebrow: "Feature 04",
+    title: "Bonus features",
+    body: "Browser notifications and a sticker canvas with colors and brush sizes.",
+    detail: "Unread alerts and playful drawing tools",
+    accent: "Extra polish",
+    background: [
+      "radial-gradient(circle at 24% 74%, rgba(255, 255, 255, 0.78), transparent 24%)",
+      "linear-gradient(135deg, #72431a 0%, #d17f32 40%, #f0e3b1 100%)",
+    ].join(", "),
+  },
+];
 
 const DEFAULT_AVATAR = `data:image/svg+xml;utf8,${encodeURIComponent(`
   <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
@@ -347,22 +398,52 @@ createApp({
                 notifications, and custom sticker drawing are all discoverable in the UI.
               </p>
             </div>
-            <div class="hero-grid">
-              <div class="hero-stat">
-                <strong>Auth + profile</strong>
-                <p class="muted">Email sign up/sign in, Google sign in, editable profile fields, and photo upload.</p>
+            <div class="hero-slicebox">
+              <button type="button" class="hero-slicebox-nav prev" aria-label="Previous feature" @click="previousHeroFeature">&lt;</button>
+              <div class="hero-slicebox-stage">
+                <div
+                  v-for="slice in heroSlices"
+                  :key="activeHeroFeature.id + '-' + heroAnimationTick + '-' + slice.index"
+                  class="hero-slice"
+                  :style="heroSliceStyle(slice)"
+                >
+                  <div class="hero-slice-face" :style="heroSliceFaceStyle(slice)"></div>
+                </div>
+                <div class="hero-slicebox-overlay">
+                  <div class="hero-slicebox-copy">
+                    <span class="hero-slicebox-eyebrow">{{ activeHeroFeature.eyebrow }}</span>
+                    <h3>{{ activeHeroFeature.title }}</h3>
+                    <p>{{ activeHeroFeature.body }}</p>
+                  </div>
+                  <div class="hero-slicebox-meta">
+                    <span class="hero-slicebox-chip">{{ activeHeroFeature.accent }}</span>
+                    <span class="hero-slicebox-detail">{{ activeHeroFeature.detail }}</span>
+                  </div>
+                </div>
               </div>
-              <div class="hero-stat">
-                <strong>Realtime chatrooms</strong>
-                <p class="muted">Full room history, DM creation, group invites, unread indicators, and search.</p>
+              <button type="button" class="hero-slicebox-nav next" aria-label="Next feature" @click="nextHeroFeature">&gt;</button>
+              <div class="hero-slicebox-dots">
+                <button
+                  v-for="(feature, index) in heroFeatures"
+                  :key="feature.id"
+                  type="button"
+                  class="hero-slicebox-dot"
+                  :class="{ active: heroFeatureIndex === index }"
+                  :aria-label="'Show ' + feature.title"
+                  @click="setHeroFeature(index)"
+                ></button>
               </div>
-              <div class="hero-stat">
-                <strong>Advanced messaging</strong>
-                <p class="muted">Edit, unsend, safe text rendering, replies, emoji reactions, image sending, and block logic.</p>
-              </div>
-              <div class="hero-stat">
-                <strong>Bonus features</strong>
-                <p class="muted">Browser notifications and a sticker canvas with colors and brush sizes.</p>
+              <div class="hero-slicebox-labels">
+                <button
+                  v-for="(feature, index) in heroFeatures"
+                  :key="feature.id + '-label'"
+                  type="button"
+                  class="hero-slicebox-label"
+                  :class="{ active: heroFeatureIndex === index }"
+                  @click="setHeroFeature(index)"
+                >
+                  {{ feature.title }}
+                </button>
               </div>
             </div>
           </div>
@@ -1250,6 +1331,8 @@ createApp({
     const seenMessageIds = ref({});
     const previousRoomLastMessageIds = ref({});
     const notificationPermission = ref(window.Notification ? Notification.permission : "default");
+    const heroFeatureIndex = ref(0);
+    const heroAnimationTick = ref(0);
     const messageElementMap = new Map();
 
     let stopAuth = null;
@@ -1264,6 +1347,7 @@ createApp({
     let stickerHoldTargetId = "";
     let stickerHoldStartPoint = null;
     let stickerLongPressConsumed = false;
+    let heroAutoplayTimer = 0;
     const profileMap = computed(() => {
       const mapped = new Map();
       profiles.value.forEach((profile) => {
@@ -1298,6 +1382,15 @@ createApp({
       }
       return "Enable notifications";
     });
+    const heroFeatures = HERO_FEATURES;
+    const activeHeroFeature = computed(() => heroFeatures[heroFeatureIndex.value] || heroFeatures[0]);
+    const heroSlices = computed(() => Array.from({ length: HERO_SLICE_COUNT }, (_, index) => ({
+      index,
+      offset: (100 / HERO_SLICE_COUNT) * index,
+      width: 100 / HERO_SLICE_COUNT,
+      tilt: index % 2 === 0 ? -9 : 11,
+      delay: index * 85,
+    })));
 
     const blockedByMeIds = computed(() => new Set(blocksByMe.value.map((entry) => entry.blockedId)));
     const blockedMeIds = computed(() => new Set(blocksAgainstMe.value.map((entry) => entry.blockerId)));
@@ -1666,6 +1759,57 @@ createApp({
       }
       ui.selectedStickerId = "";
       ui.reactionPickerMessageId = ui.reactionPickerMessageId === message.id ? "" : message.id;
+    }
+
+    function stopHeroAutoplay() {
+      if (heroAutoplayTimer) {
+        window.clearInterval(heroAutoplayTimer);
+        heroAutoplayTimer = 0;
+      }
+    }
+
+    function startHeroAutoplay() {
+      stopHeroAutoplay();
+      heroAutoplayTimer = window.setInterval(() => {
+        heroFeatureIndex.value = (heroFeatureIndex.value + 1) % heroFeatures.length;
+        heroAnimationTick.value += 1;
+      }, 4600);
+    }
+
+    function setHeroFeature(index) {
+      const nextIndex = ((index % heroFeatures.length) + heroFeatures.length) % heroFeatures.length;
+      if (nextIndex === heroFeatureIndex.value) {
+        startHeroAutoplay();
+        return;
+      }
+      heroFeatureIndex.value = nextIndex;
+      heroAnimationTick.value += 1;
+      startHeroAutoplay();
+    }
+
+    function previousHeroFeature() {
+      setHeroFeature(heroFeatureIndex.value - 1);
+    }
+
+    function nextHeroFeature() {
+      setHeroFeature(heroFeatureIndex.value + 1);
+    }
+
+    function heroSliceStyle(slice) {
+      return {
+        left: `${slice.offset}%`,
+        width: `${slice.width}%`,
+        animationDelay: `${slice.delay}ms`,
+        "--slice-tilt": `${slice.tilt}deg`,
+      };
+    }
+
+    function heroSliceFaceStyle(slice) {
+      return {
+        background: activeHeroFeature.value.background,
+        backgroundSize: `${HERO_SLICE_COUNT * 100}% 100%`,
+        backgroundPosition: `${(slice.index / Math.max(HERO_SLICE_COUNT - 1, 1)) * 100}% 50%`,
+      };
     }
 
     function setStickerTool(toolId) {
@@ -3027,6 +3171,7 @@ createApp({
 
     onMounted(() => {
       nextTick(() => resizeComposerInput());
+      startHeroAutoplay();
       if (!configReady.value) {
         return;
       }
@@ -3057,6 +3202,7 @@ createApp({
     });
 
     onUnmounted(() => {
+      stopHeroAutoplay();
       if (stopAuth) {
         stopAuth();
       }
@@ -3102,6 +3248,16 @@ createApp({
       inviteCandidates,
       inviteMember,
       isBlockedByMe,
+      heroFeatures,
+      heroFeatureIndex,
+      heroAnimationTick,
+      heroSlices,
+      activeHeroFeature,
+      heroSliceStyle,
+      heroSliceFaceStyle,
+      previousHeroFeature,
+      nextHeroFeature,
+      setHeroFeature,
       jumpToSearchResult,
       loadGifs,
       messageListEl,
