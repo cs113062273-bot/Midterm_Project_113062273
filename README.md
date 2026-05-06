@@ -169,7 +169,7 @@ Signal Nest Chatroom 是一個使用 Firebase 製作的即時聊天室網站，�
 操作方式：
 
 - 文字 / 圖片 / GIF：把滑鼠移到訊息旁，點垃圾桶圖示 `Unsend`
-- 貼圖：選取貼圖後，點 `Unsend`
+- 貼圖：在已送出的貼圖上長按，叫出操作按鈕後點 `Unsend`
 
 ### 10. 傳送圖片
 
@@ -230,6 +230,7 @@ Signal Nest Chatroom 是一個使用 Firebase 製作的即時聊天室網站，�
 1. 點右上角齒輪圖示 `Settings`。
 2. 點 `Enable notifications`。
 3. 瀏覽器詢問權限時選擇允許。
+4. 若權限已開啟，可再點 `Test Notification (3s delay)` 測試通知是否正常跳出。
 
 通知邏輯：
 
@@ -248,6 +249,7 @@ Signal Nest Chatroom 是一個使用 Firebase 製作的即時聊天室網站，�
 7. 點 `Send` 送出貼圖。
 
 貼圖送出後會保留繪製位置，並顯示在聊天室場景上。
+若要操作已送出的貼圖，請在貼圖上長按，會出現 `Save` 與 `Unsend` 按鈕。
 
 ### 18. 聊天室資訊與刪除聊天室
 
@@ -448,7 +450,7 @@ Signal Nest Chatroom 是一個使用 Firebase 製作的即時聊天室網站，�
   - 已實作。
 
 
-## 助教請留意
+## 提醒
 
 - 已部署網址：`https://chatroom-b274b.web.app`
 - 個人資料在右上角鉛筆圖示
