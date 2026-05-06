@@ -14,6 +14,7 @@ Signal Nest Chatroom 是一個使用 Firebase 製作的即時聊天室網站，�
 2. 註冊新帳號，或直接使用既有帳號登入。
 3. 若要驗證聊天、邀請、封鎖、通知等功能，請準備至少 2 個帳號。
 4. 若要驗證 Chrome 未讀通知，請先在網站內右上角 `Settings` 開啟通知，並同時確認 Chrome 與作業系統的通知權限都有允許。
+5. 聊天室如果訊息沒有出去，可以等一下，或是刷新網頁。
 
 ## 專案功能總覽
 
@@ -88,7 +89,6 @@ Signal Nest Chatroom 是一個使用 Firebase 製作的即時聊天室網站，�
   - 使用 Email / Password 登入。
 - `Sign up`
   - 建立新帳號。
-  - 註冊時可同時輸入 Username。
 - `Continue with Google`
   - 使用 Google 帳號登入。
 

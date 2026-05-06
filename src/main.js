@@ -464,11 +464,6 @@ createApp({
             </div>
           </div>
 
-          <div class="field" v-if="authMode === 'signup'">
-            <label for="signup-username">Username</label>
-            <input id="signup-username" v-model.trim="authForm.username" placeholder="How your name appears in chatrooms">
-          </div>
-
           <div class="field">
             <label for="auth-email">Email</label>
             <input id="auth-email" v-model.trim="authForm.email" type="email" placeholder="name@example.com">
@@ -1254,7 +1249,6 @@ createApp({
     const configReady = ref(FIREBASE_SDK_READY);
     const authMode = ref("signin");
     const authForm = reactive({
-      username: "",
       email: "",
       password: "",
     });
@@ -1846,14 +1840,16 @@ createApp({
     async function ensureProfile(currentUser) {
       const profileRef = doc(firebaseServices.db, "profiles", currentUser.uid);
       const profileSnapshot = await getDoc(profileRef);
+      const resolvedUsername = currentUser.displayName
+        || (currentUser.email ? currentUser.email.split("@")[0] : "Member");
       const base = {
         uid: currentUser.uid,
         email: currentUser.email || "",
-        username: currentUser.displayName || (currentUser.email ? currentUser.email.split("@")[0] : "Member"),
+        username: resolvedUsername,
         phone: "",
         address: "",
         photoURL: currentUser.photoURL || "",
-        keywords: buildKeywords(currentUser.displayName || "", currentUser.email || ""),
+        keywords: buildKeywords(resolvedUsername, currentUser.email || ""),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       };
@@ -2161,9 +2157,6 @@ createApp({
             authForm.email,
             authForm.password,
           );
-          if (authForm.username.trim()) {
-            await updateAuthProfile(credential.user, { displayName: authForm.username.trim() });
-          }
           await ensureProfile(credential.user);
         } else {
           await signInWithEmailAndPassword(firebaseServices.auth, authForm.email, authForm.password);
